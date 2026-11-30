@@ -1461,6 +1461,7 @@ function reuOpen(id, date) {
     if (_sujo() && outraData) { _toast('Salve ou descarte as alterações da reunião aberta antes.', 'error'); return; }
     if (outra) { _tab = 'pauta'; _dirty = false; _sessUploads = []; _pendDel = []; }
     if (outraData) { _novas = {}; _rascAtivo = false; clearTimeout(_rascTimer); _histReset(); _confl = []; _openGone = false; _openRaw = _clean(_server[id] || r); _openSnap = _clean(r); }
+    document.body.classList.remove('reu-atras');   // a última janela aberta fica na frente
     _open = { id, date };
     _ensureDrawer();
     _renderDetail();
@@ -3945,6 +3946,8 @@ async function reuPickLink(area, id) {
 }
 function reuOpenLinked(area, id) {
     const numId = /^\d+$/.test(String(id)) ? Number(id) : id;
+    _closePop();
+    document.body.classList.add('reu-atras');   // o card abre na frente da reunião
     try {
         if (area === 'rnc') window.rncOpenView(numId);
         else if (area === 'oc') window.ocOpenView(id);

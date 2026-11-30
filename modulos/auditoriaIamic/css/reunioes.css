@@ -642,6 +642,10 @@ body.dark-mode .reu-tg-col.is-pick { background: rgba(96, 165, 250, .08); }
 /* Formulários de criação (Vincular card → "+") abrem por cima da agenda/reunião */
 body:has(#reuDrawer.open) .form-drawer-backdrop { z-index: 10080 !important; }
 body:has(#reuDrawer.open) .form-drawer { z-index: 10081 !important; }
+/* Card aberto por um vínculo: a reunião desce para trás das janelas de card, que mantêm a ordem normal entre si */
+body.reu-atras:has(:is(#viewModal, #modalPublicacao, #modalVerPublicacao, #historyViewModal)[style*="flex"], #rncViewModal.open, #ocViewBackdrop.open, #historyDrawer.open) #reuDrawerBk { z-index: 997 !important; }
+body.reu-atras:has(:is(#viewModal, #modalPublicacao, #modalVerPublicacao, #historyViewModal)[style*="flex"], #rncViewModal.open, #ocViewBackdrop.open, #historyDrawer.open) #reuDrawer { z-index: 998 !important; }
+body.reu-atras:has(:is(#viewModal, #modalPublicacao, #modalVerPublicacao, #historyViewModal)[style*="flex"], #rncViewModal.open, #ocViewBackdrop.open, #historyDrawer.open) .reu-overlay { z-index: 999 !important; }
 /* Seções Unidades / Grupos / Pessoas no seletor de responsáveis */
 .reu-pop-sec { padding: 8px 10px 4px; font: 700 10.5px "Segoe UI", system-ui, sans-serif; letter-spacing: .05em; text-transform: uppercase; color: #94a3b8; }
 
