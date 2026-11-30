@@ -1,6 +1,6 @@
 // Rede primeiro (dados e login sempre atualizados); cache só como reserva offline do "casco" do app.
-const CACHE = 'lamic-portal-v93';
-const CASCO = ['./', 'index.html', 'css/portal.css', 'js/app.js', 'js/chat-flutuante.js', 'js/config.js', 'assents/circulo.png', 'icon-192.png', 'icon-512.png'];
+const CACHE = 'lamic-portal-v97';
+const CASCO = ['./', 'index.html', 'css/portal.css', 'js/app.js', 'js/backup.js', 'js/chat-flutuante.js', 'js/config.js', 'assents/circulo.png', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(CASCO)).catch(() => {}));

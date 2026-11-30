@@ -226,6 +226,7 @@
     };
 
     // Grava nó por nó (um erro não derruba os outros) e remove o que não veio no arquivo.
+    // Exceção: reuniões. Arquivo sem esses nós (banco antigo, export parcial) não apaga as atuais.
     async function aplicarCompleto(dados) {
         const db = window.firebaseDatabase;
         try {
@@ -237,7 +238,7 @@
                 catch (e) { falhas.push(k + ': ' + (e.code || e.message)); }
             }
             for (const k of Object.keys(atual || {}))
-                if (!(k in dados)) await window.firebaseSet(window.firebaseRef(db, k), null).catch(e => falhas.push(k + ': ' + (e.code || e.message)));
+                if (!(k in dados) && !/^reunioes/.test(k)) await window.firebaseSet(window.firebaseRef(db, k), null).catch(e => falhas.push(k + ': ' + (e.code || e.message)));
             if (falhas.length) return alert('Restaurado com falhas (o resto foi gravado):\n' + falhas.join('\n'));
             alert('Dados restaurados (' + Object.keys(dados).length + ' nós). A página será recarregada.');
             location.reload();

@@ -173,6 +173,31 @@ function _occursOn(r, s) {
     return false;
 }
 
+// A data tem conteúdo próprio (ata, presença, realizada, anexos)?
+function _temAta(r, k) {
+    const e = (r.excecoes || {})[k];
+    if (!e || e.excluida) return false;
+    return (!_vazio(e.topicos) && !_eq(e.topicos, r.topicosModelo)) || !_vazio(e.presenca) || e.status === 'realizada'
+        || Object.values((e.ov && e.ov.anexos) || {}).some(a => a);
+}
+// Data que pode ser aberta: está na recorrência ou guarda uma ata
+function _dataValida(r, k) { return _occursOn(r, k) || (_isRecurring(r) && _temAta(r, k)); }
+// Série que nasceu de uma reunião simples guardava a pauta na raiz: vale para a 1ª ocorrência
+function _pautaRaiz(r, date) {
+    if (r.serieOrigem || _vazio(r.topicos)) return null;
+    let d = r.data;
+    for (let i = 0; i < 400 && !_occursOn(r, d); i++) d = _addDays(d, 1);
+    return d === date ? r.topicos : null;
+}
+// Pauta-modelo válida para a data (a criada depois não aparece em ocorrências anteriores)
+function _modelo(r, date) { return r.modeloDesde && date < r.modeloDesde ? null : (r.topicosModelo || null); }
+// Anexos da reunião nesta ocorrência: os da série + os só desta data (false = removido só aqui)
+function _anexosVisao(r, ov) {
+    const out = Object.assign({}, r.anexos || {}, (ov && ov.anexos) || {});
+    Object.keys(out).forEach(k => { if (!out[k]) delete out[k]; });
+    return out;
+}
+
 // Ocorrências entre duas datas (inclusive) — considera exceções movidas/excluídas.
 // Cada ocorrência: { r: visão mesclada (série + override), base: série, date: chave
 // da ocorrência na série, day: dia em que aparece, status, topicos, presenca }
@@ -187,11 +212,15 @@ function _occurrences(from, to) {
             const o = _occ(r, s);
             if (o.day >= from && o.day <= to) out.push(o);
         }
-        // ocorrências cuja data original está fora do intervalo mas foram movidas para dentro
+        // ocorrências movidas para dentro do intervalo e datas com ata que saíram da recorrência
+        // (dia da semana trocado, série encerrada…): a ata nunca some do calendário
         Object.keys(exc).forEach(k => {
             const e = exc[k];
-            if (!e || e.excluida || !e.ov || !e.ov.data || (k >= from && k <= to)) return;
-            if (e.ov.data >= from && e.ov.data <= to && _occursOn(r, k)) out.push(_occ(r, k));
+            if (!e || e.excluida) return;
+            const naSerie = _occursOn(r, k);
+            if ((naSerie && k >= from && k <= to) || (!naSerie && !_temAta(r, k))) return;
+            const dia = (e.ov && e.ov.data) || k;
+            if (dia >= from && dia <= to) out.push(_occ(r, k));
         });
     });
     return out.sort((x, y) => (x.day + x.r.horaInicio).localeCompare(y.day + y.r.horaInicio));
@@ -203,10 +232,11 @@ function _occ(r, date) {
     const exc = (rec && r.excecoes && r.excecoes[date]) || {};
     const ov = exc.ov || {};
     const view = Object.assign({}, r, ov);
+    if (ov.anexos) view.anexos = _anexosVisao(r, ov);
     let status = rec ? (exc.status || 'agendada') : (r.status || 'agendada');
     if (exc.cancelada) status = 'cancelada';
     return { r: view, base: r, date, day: (rec && ov.data) || date, status, excluida: !!exc.excluida,
-        topicos: rec ? (exc.topicos || r.topicosModelo || {}) : (r.topicos || {}), presenca: rec ? (exc.presenca || {}) : (r.presenca || {}) };
+        topicos: rec ? (exc.topicos || _pautaRaiz(r, date) || _modelo(r, date) || {}) : (r.topicos || {}), presenca: rec ? (exc.presenca || {}) : (r.presenca || {}) };
 }
 // Caminho base onde ficam status/tópicos desta ocorrência
 function _occPath(r, date) { return _isRecurring(r) ? 'reunioes/' + r.id + '/excecoes/' + date : 'reunioes/' + r.id; }
@@ -237,20 +267,14 @@ function startReunioesListener() {
     if (_listener || !window.firebaseOnValue || !_db()) return;
     _startMkListener();
     _listener = window.firebaseOnValue(_ref('reunioes'), snap => {
-        const keep = (_open && _dirty) ? _data[_open.id] : null;
-        const all = (snap && snap.exists()) ? (snap.val() || {}) : {};
-        _data = {};
-        Object.keys(all).forEach(k => { if (all[k] && _visible(all[k])) _data[k] = all[k]; });
-        if (keep) _data[_open.id] = keep;
-        else if (_open && _data[_open.id]) _openSnap = _clean(_data[_open.id]);
-        _refreshBadge();
-        if (typeof currentTab !== 'undefined' && currentTab === 'reunioes') _renderMain();
-        if (_open) {
-            if (_data[_open.id]) _renderDetail();
-            else reuCloseDetail(true);
-        }
+        _server = (snap && snap.exists()) ? (snap.val() || {}) : {};
+        _serverOk = true;
+        if (!_saving) _adopt();   // durante uma gravação, _send() adota o resultado no final
+        _avisaRascunho();
     });
     _startAvisos();
+    _startRelogio();
+    setTimeout(_limpeza, 30000);
     if (!_reminderTimer) {
         _reminderTimer = setInterval(_checkReminders, 60000);
         setTimeout(_checkReminders, 4000);
@@ -416,7 +440,14 @@ function stopReunioesListener() {
     _avisos = {}; _avToasted = new Set(); reuCloseBell();
     { const bc = document.getElementById('reuBellContainer'); if (bc) bc.remove(); }
     if (_reminderTimer) { clearInterval(_reminderTimer); _reminderTimer = null; }
-    _data = {};
+    // sessão encerrada: guarda o rascunho e fecha a reunião aberta
+    if (_open) {
+        _guardaRascunho(true);
+        clearTimeout(_rascTimer);
+        _dirty = false; _novas = {}; _rascAtivo = false; _histReset();
+        reuCloseDetail(true);
+    }
+    _data = {}; _server = {}; _serverOk = false; _rascAvisou = false;
 }
 
 // ---------------------------------------------------------------------------
@@ -448,6 +479,7 @@ function _ensureShell() {
                 <button data-v="dia" onclick="reuSetView('dia')">Dia</button>
                 <button data-v="lista" onclick="reuSetView('lista')">Lista</button>
             </div>
+            <button class="reu-btn" title="Lixeira de reuniões" aria-label="Lixeira de reuniões" onclick="reuLixeira()"><i class="fas fa-trash-can"></i></button>
             <button class="reu-btn reu-btn--pri" id="reuNewBtn" onclick="reuOpenForm()" ${_canEdit(null) ? '' : 'style="display:none"'}><i class="fas fa-plus"></i> Nova reunião</button>
         </div>
         <div class="reu-layout">
@@ -707,22 +739,25 @@ function _askScope(title, opts) {
     });
 }
 
-// Desfazer: guarda o estado das reuniões afetadas e restaura
-function _snapshot(ids) { const s = {}; ids.forEach(id => { s[id] = _data[id] ? _clean(_data[id]) : null; }); return s; }
-function _showUndo(msg, snap) {
+// Desfazer: reverte só os campos gravados por aquela ação. Se alguém já os alterou
+// depois, não desfaz (restaurar a cópia inteira apagaria o trabalho da outra pessoa).
+function _showUndo(msg, tx) {
     let el = document.getElementById('reuUndo');
     if (el) el.remove();
+    if (!tx || !Object.keys(tx.fwd).length) return;
     el = document.createElement('div');
     el.id = 'reuUndo'; el.className = 'reu-undo';
     el.innerHTML = `<i class="fas fa-circle-check"></i><span>${msg}</span><button>Desfazer</button><i class="fas fa-times reu-undo-x"></i>`;
     document.body.appendChild(el);
     const t = setTimeout(() => el.remove(), 7000);
     el.querySelector('.reu-undo-x').onclick = () => { clearTimeout(t); el.remove(); };
-    el.querySelector('button').onclick = () => {
-        clearTimeout(t); el.remove();
-        Object.keys(snap).forEach(id => _commit('reunioes/' + id, snap[id]));
-        _flush('Desfazendo…').then(ok => { if (ok) _toast('Alteração desfeita.', 'info'); });
-    };
+    el.querySelector('button').onclick = () => { clearTimeout(t); el.remove(); _undoTx(tx); };
+}
+async function _undoTx(tx) {
+    if (!(await _ready('Desfazendo…'))) return;
+    const mudou = Object.keys(tx.fwd).some(p => !/\/atualizadoEm$/.test(p) && !_eq(_getIn(_server, p.split('/').slice(1)), tx.fwd[p]));
+    if (mudou) { _toast('Não foi possível desfazer: outra pessoa já alterou esta reunião.', 'error'); return; }
+    if (await _send(Object.assign({}, tx.inv, _versoes(tx.fwd, id => !!_server[id] && !(('reunioes/' + id) in tx.inv))), 'Desfazendo…')) _toast('Alteração desfeita.', 'info');
 }
 
 // Remapeia chaves de exceção (YYYY-MM-DD) deslocando `delta` dias
@@ -735,6 +770,40 @@ function _shiftExc(exc, delta, filter) {
         out[delta ? _addDays(k, delta) : k] = e;
     });
     return out;
+}
+// Muda a data da série em `delta` dias. Atas já ocorridas ficam na data em que aconteceram
+// (menos a ocorrência que a pessoa está movendo); as demais acompanham a série.
+function _shiftSerie(r, next, delta, key, filter) {
+    const hoje = _today(), src = r.excecoes || {}, out = {}, fixas = [], resto = [];
+    Object.keys(src).sort().forEach(k => {
+        if (filter && !filter(k)) return;
+        const fixa = k !== key && _temAta(r, k) && (k < hoje || src[k].status === 'realizada');
+        (fixa ? fixas : resto).push(k);
+    });
+    fixas.forEach(k => { out[k] = _clean(src[k]); });
+    if (key) resto.sort((a, b) => (b === key) - (a === key));
+    resto.forEach(k => {
+        const e = _clean(src[k]), alvo = _addDays(k, delta);
+        if (e.ov && e.ov.data) e.ov.data = _addDays(e.ov.data, delta);
+        if (!out[alvo]) out[alvo] = e;
+        else if (_temAta(r, k) || k === key || !_vazio(src[k].topicos)) throw new Error('Já existe uma ata em ' + _fmtDate(alvo) + '. Escolha outra data para não sobrepor as atas.');
+    });
+    // sem repetir a ocorrência cuja ata ficou na data original
+    fixas.forEach(k => { const alvo = _addDays(k, delta); if (!out[alvo] && _occursOn(next, alvo)) out[alvo] = { excluida: true }; });
+    return out;
+}
+// Série → reunião única: leva pauta, presença e status da ocorrência escolhida para a reunião
+function _viraSimples(next, k, dia, ch) {
+    const outras = Object.keys(next.excecoes || {}).filter(d => d !== k && _temAta(next, d)).sort();
+    if (outras.length) throw new Error('esta série tem atas em outras datas (' + outras.slice(0, 6).map(_fmtDate).join(', ') + (outras.length > 6 ? '…' : '')
+        + '). Para encerrar a repetição sem esconder atas, preencha o campo "até" da recorrência.');
+    const e = (next.excecoes || {})[k] || {}, o = _occ(Object.assign({}, next, { recorrencia: { tipo: 'diaria' } }), k);
+    const ov = Object.assign({}, e.ov || {});
+    const anexos = _anexosVisao(next, ov);
+    ['data', 'anexos'].concat(Object.keys(ch)).forEach(x => delete ov[x]);
+    Object.assign(next, _clean(ov), { data: dia, anexos, topicos: _clean(e.topicos || o.topicos || {}), presenca: _clean(e.presenca || {}), status: o.status });
+    if (next.excecoes) delete next.excecoes[k];
+    return next;
 }
 function _shiftRec(rec, delta) {
     const r2 = _clean(rec || {});
@@ -752,14 +821,24 @@ function _applyScoped(id, key, ch, scope) {
         const next = _clean(r);
         if (_isRecurring(r)) {
             const delta = ch.data ? _dayDiff(o.day, ch.data) : 0;
-            if (delta) {
-                next.data = _addDays(r.data, delta);
-                next.recorrencia = _shiftRec(r.recorrencia, delta);
-                if (next.recorrencia.ate) next.recorrencia.ate = _addDays(next.recorrencia.ate, delta);
-                next.excecoes = _shiftExc(r.excecoes, delta);
-            }
             const c2 = Object.assign({}, ch); delete c2.data;
-            Object.assign(next, c2);
+            if (c2.recorrencia && c2.recorrencia.tipo === 'nenhuma') {
+                Object.assign(next, c2);
+                _viraSimples(next, key, ch.data || o.day, ch);
+            } else {
+                if (delta) {
+                    // dia da semana e "até" acompanham a nova data, se a pessoa não os mudou
+                    const rec = _clean(c2.recorrencia || r.recorrencia), de = r.recorrencia || {};
+                    if (rec.tipo === de.tipo && _eq(rec.diasSemana, de.diasSemana)) Object.assign(rec, { diasSemana: _shiftRec(rec, delta).diasSemana || [] });
+                    if (rec.ate && rec.ate === de.ate) rec.ate = _addDays(rec.ate, delta);
+                    next.data = _addDays(r.data, delta);
+                    next.recorrencia = rec;
+                    if (next.modeloDesde) next.modeloDesde = _addDays(next.modeloDesde, delta);
+                    next.excecoes = _shiftSerie(r, next, delta, key);
+                    delete c2.recorrencia;
+                }
+                Object.assign(next, c2);
+            }
         } else Object.assign(next, ch);
         next.atualizadoEm = now;
         _commit('reunioes/' + id, _clean(next));
@@ -769,7 +848,8 @@ function _applyScoped(id, key, ch, scope) {
         const exc = _clean((r.excecoes && r.excecoes[key]) || {});
         const ov = Object.assign({}, exc.ov || {}, ch);
         if (ov.data === key) delete ov.data;
-        ['horaInicio', 'horaFim'].forEach(k => { if (ov[k] === r[k]) delete ov[k]; });
+        // guarda só o que difere da série (o resto continua acompanhando a série)
+        Object.keys(ov).forEach(k => { if (k !== 'data' && (_eq(ov[k], r[k]) || (ov[k] === '' && _vazio(r[k])))) delete ov[k]; });
         exc.ov = ov;
         _commit('reunioes/' + id + '/excecoes/' + key, _clean(exc));
         return id;
@@ -787,9 +867,19 @@ function _applyScoped(id, key, ch, scope) {
     Object.assign(tail, c2, {
         id: newId, data: _addDays(key, delta), criadoEm: now, atualizadoEm: now, serieOrigem: r.serieOrigem || r.id,
         recorrencia: Object.assign(_shiftRec(c2.recorrencia || r.recorrencia, delta), { ate: (r.recorrencia.ate ? _addDays(r.recorrencia.ate, delta) : null) }),
-        excecoes: _shiftExc(r.excecoes, delta, k => k >= key)
+        excecoes: {}
     });
-    if (ch.recorrencia) tail.recorrencia = Object.assign(_clean(ch.recorrencia), { ate: ch.recorrencia.ate || null });
+    delete tail.topicos;
+    if (ch.recorrencia) {
+        tail.recorrencia = Object.assign(_clean(ch.recorrencia), { ate: ch.recorrencia.ate || null });
+        const de = r.recorrencia || {};
+        if (delta && tail.recorrencia.tipo === de.tipo && _eq(tail.recorrencia.diasSemana, de.diasSemana)) tail.recorrencia.diasSemana = _shiftRec(tail.recorrencia, delta).diasSemana || [];
+        if (delta && de.ate && tail.recorrencia.ate === de.ate) tail.recorrencia.ate = _addDays(de.ate, delta);
+    }
+    if (tail.recorrencia.tipo === 'nenhuma') {
+        tail.excecoes = _shiftExc(r.excecoes, 0, k => k >= key);
+        _viraSimples(tail, key, ch.data || o.day, ch);
+    } else tail.excecoes = delta ? _shiftSerie(r, tail, delta, key, k => k >= key) : _shiftExc(r.excecoes, 0, k => k >= key);
     _commit('reunioes/' + id, _clean(head));
     _commit('reunioes/' + newId, _clean(tail));
     return newId;
@@ -807,13 +897,12 @@ async function _commitMove(id, key, day, ini, fim) {
         if (!scope) { _renderMain(); return; }
     }
     const conf = _conflicts(day, ini, fim, o.r.participantes, id, scope === 'one' ? key : null);
-    const snapIds = Object.keys(_data).filter(k => k === id);
-    const snap = _snapshot(snapIds);
-    const before = new Set(Object.keys(_data));
-    _applyScoped(id, key, { data: day, horaInicio: ini, horaFim: fim }, scope);
-    Object.keys(_data).forEach(k => { if (!before.has(k)) snap[k] = null; });
+    if (!(await _ready('Movendo reunião…'))) { _renderMain(); return; }
+    if (!_data[id]) { _toast('Esta reunião foi excluída por outra pessoa.', 'error'); return; }
+    try { _applyScoped(id, key, { data: day, horaInicio: ini, horaFim: fim }, scope); }
+    catch (e) { _txAbort(); _fail(e); _renderMain(); return; }
     if (!(await _flush('Movendo reunião…'))) return;
-    _showUndo(`“${_esc(o.r.titulo)}” movida para ${_fmtDate(day).slice(0, 5)} · ${ini}–${fim}`, snap);
+    _showUndo(`“${_esc(o.r.titulo)}” movida para ${_fmtDate(day).slice(0, 5)} · ${ini}–${fim}`, _lastTx);
     if (conf.length) _toast('⚠ Conflito: ' + conf.map(c => c.who.join(', ') + ' em “' + c.o.r.titulo + '”').join('; '), 'error');
 }
 
@@ -1002,13 +1091,15 @@ function _ensureFormModal() {
     document.body.appendChild(el);
 }
 
+let _formBase = null;         // valores ao abrir o formulário (só grava o que a pessoa mudou)
+let _formIni = null;          // formulário como foi aberto (para avisar antes de perder)
 let _formKey = null;          // ocorrência (chave) editada quando a série é recorrente
 function reuOpenForm(id, date, hora, horaFim) {
     if (!_me()) { _toast('Faça login para criar reuniões.', 'error'); return; }
     const r = id ? _data[id] : null;
     if (!id && !_canEdit(null)) { _toast('Você não tem permissão para criar reuniões.', 'error'); return; }
     if (id && !_canEdit(r)) { _toast('Você não tem permissão para editar esta reunião.', 'error'); return; }
-    if (id && _open && _open.id === id && _dirty) { _toast('Salve ou descarte as alterações da reunião antes de editar.', 'error'); return; }
+    if (id && _open && _open.id === id && _sujo()) { _toast('Salve ou descarte as alterações da reunião antes de editar.', 'error'); return; }
     _editId = id || null;
     _formKey = null;
     const ini = hora || '09:00';
@@ -1027,6 +1118,8 @@ function reuOpenForm(id, date, hora, horaFim) {
     if (!_form.recorrencia) _form.recorrencia = { tipo: 'nenhuma', intervalo: 1, diasSemana: [], ate: null };
     if (!_form.participantes) _form.participantes = [];
     if (!_form.vinculos) _form.vinculos = [];
+    _formBase = id ? _clean(_form) : null;
+    _formIni = _clean(_form);
     _ensureFormModal();
     _renderForm();
     document.getElementById('reuFormModal').classList.add('open');
@@ -1041,7 +1134,7 @@ function _renderForm() {
     <div class="reu-modal">
         <div class="reu-modal-head">
             <h3><i class="fas fa-calendar-plus"></i> ${_editId ? 'Editar reunião' : 'Nova reunião'}</h3>
-            <span style="flex:1"></span><button class="reu-icon-btn" title="Fechar" onclick="reuCloseForm()"><i class="fas fa-times"></i></button>
+            <span style="flex:1"></span><button class="reu-icon-btn" title="Fechar" onclick="reuAskCloseForm()"><i class="fas fa-times"></i></button>
         </div>
         <div class="reu-modal-body">
             <label class="reu-f"><span>Título *</span><input id="reuFTitulo" value="${_esc(f.titulo)}" placeholder="Ex.: Análise da RNC #12" oninput="reuF('titulo',this.value)"></label>
@@ -1082,9 +1175,9 @@ function _renderForm() {
             <div class="reu-f"><span>Cor</span><div class="reu-colors">${COLORS.map(c => `<button type="button" class="${f.cor === c ? 'on' : ''}" style="background:${c}" onclick="reuF('cor','${c}');reuRerenderForm()"></button>`).join('')}</div></div>
         </div>
         <div class="reu-modal-foot">
-            ${_editId ? `<button class="reu-btn reu-btn--danger" onclick="reuDelete('${_esc(_editId)}')"><i class="fas fa-trash"></i> Excluir</button>` : ''}
+            ${_editId && _canDelete(_data[_editId]) ? `<button class="reu-btn reu-btn--danger" onclick="reuDelete('${_esc(_editId)}')"><i class="fas fa-trash"></i> Excluir</button>` : ''}
             <span style="flex:1"></span>
-            <button class="reu-btn" onclick="reuCloseForm()">Cancelar</button>
+            <button class="reu-btn" onclick="reuAskCloseForm()">Cancelar</button>
             <button class="reu-btn reu-btn--pri" id="reuFSave" onclick="reuSaveForm()"><i class="fas fa-check"></i> Salvar</button>
         </div>
     </div>`;
@@ -1142,6 +1235,11 @@ function reuMeetHint() {
     const v = (_form && _form.meetUrl) || '';
     el.textContent = v && !MEET_RE.test(v) ? '⚠ Link não parece ser do Google Meet (será salvo mesmo assim).' : '';
 }
+async function reuAskCloseForm() {
+    if (_formSujo() && !(await _confirmBox({ titulo: 'Fechar sem salvar?', icone: 'fa-triangle-exclamation', perigo: true, ok: 'Fechar sem salvar',
+        html: 'O que você preencheu neste formulário será perdido.' }))) return;
+    reuCloseForm();
+}
 function reuCloseForm() {
     const m = document.getElementById('reuFormModal');
     if (m) m.classList.remove('open');
@@ -1178,8 +1276,22 @@ async function reuSaveForm() {
     if (!(await _confirmConflicts(conf))) return;
 
     const btn = document.getElementById('reuFSave');
+    if (!(await _ready(editId ? 'Salvando reunião…' : 'Criando reunião…'))) return;
+    const live = editId ? _data[editId] : null;
+    const vincMudou = !_formBase || !_eq(f.vinculos, _formBase.vinculos);
+    if (editId && !live) { _toast('Esta reunião foi excluída por outra pessoa.', 'error'); return; }
+    if (live && _formBase) {
+        // Campo que a pessoa não tocou mantém o valor atual do banco, não o de quando abriu o formulário
+        const o = (_isRecurring(live) && key) ? _occ(live, key) : null;
+        const atual = o ? Object.assign({}, o.r, { data: o.day }) : live;
+        Object.keys(fields).forEach(k => { if (_eq(fields[k], _formBase[k]) && atual[k] !== undefined) fields[k] = _clean(atual[k]); });
+        if (_eq(f.vinculos, _formBase.vinculos)) f.vinculos = _clean(live.vinculos || []);
+        if (_eq(f.recorrencia, _formBase.recorrencia) && live.recorrencia) Object.assign(rec, { ate: null }, _clean(live.recorrencia));
+    }
     const setBusy = on => { if (!btn) return; btn.disabled = on; btn.innerHTML = on ? '<i class="fas fa-spinner fa-spin"></i> Salvando…' : '<i class="fas fa-check"></i> Salvar'; };
     setBusy(true);
+    // reunião aberta atrás do formulário passa para a nova data da ocorrência
+    const novaData = d => { if (d && _open && _open.id === editId && _open.date !== d) { _histReset(); _open.date = d; } };
     try {
         let id = editId;
         if (!editId) {
@@ -1190,25 +1302,33 @@ async function reuSaveForm() {
             if (!(await _flush('Criando reunião…'))) { setBusy(false); return; }
             _toast('Reunião criada.', 'success');
         } else if (!_isRecurring(orig) || !key) {
-            _commit('reunioes/' + id, Object.assign({}, fields, { recorrencia: rec, vinculos: f.vinculos || [], atualizadoEm: now }), true);
+            const patch = Object.assign({}, fields, { recorrencia: rec, vinculos: f.vinculos || [], atualizadoEm: now });
+            if (rec.tipo !== 'nenhuma') {
+                // virou série: pauta, presença e status passam para a ocorrência desta data
+                const tem = !_vazio(live.topicos) || !_vazio(live.presenca) || (live.status && live.status !== 'agendada');
+                if (tem && !_occursOn(Object.assign({}, live, patch), fields.data)) {
+                    throw new Error('a data ' + _fmtDate(fields.data) + ' não está nos dias da recorrência e a pauta desta reunião ficaria sem data. Marque também esse dia da semana.');
+                }
+                const ex = 'excecoes/' + fields.data + '/';
+                ['topicos', 'presenca'].forEach(k => { if (!_vazio(live[k])) { patch[ex + k] = _clean(live[k]); patch[k] = null; } });
+                if (live.status && live.status !== 'agendada') { patch[ex + 'status'] = live.status; patch.status = 'agendada'; }
+                if (live.status === 'cancelada') patch[ex + 'cancelada'] = true;
+            }
+            _commit('reunioes/' + id, patch, true);
             _notifyAdded(origParts, fields.participantes, id, f.data, fields.titulo);
-            if (!(await _flush('Salvando reunião…'))) { setBusy(false); return; }
-            if (_open && _open.id === id) _openSnap = _clean(_data[id]);
+            if (!(await _flush('Salvando reunião…', () => novaData(fields.data)))) { setBusy(false); return; }
             _toast('Reunião atualizada.', 'success');
         } else {
-            const snap = _snapshot([id]);
-            const before = new Set(Object.keys(_data));
+            let dataNova = null;
             if (scope === 'one') {
-                _applyScoped(id, key, fields, 'one');
-                _commit('reunioes/' + id + '/vinculos', f.vinculos || []);
+                _applyScoped(id, key, vincMudou ? Object.assign({}, fields, { vinculos: f.vinculos || [] }) : fields, 'one');
             } else {
+                if (scope === 'all') dataNova = rec.tipo === 'nenhuma' ? fields.data : _addDays(key, _dayDiff(_occ(live, key).day, fields.data));
                 id = _applyScoped(id, key, Object.assign({}, fields, { recorrencia: rec, vinculos: f.vinculos || [] }), scope);
             }
-            Object.keys(_data).forEach(k => { if (!before.has(k)) snap[k] = null; });
             _notifyAdded(origParts, fields.participantes, id, key, fields.titulo);
-            if (!(await _flush('Salvando reunião…'))) { setBusy(false); return; }
-            if (_open && _data[_open.id]) _openSnap = _clean(_data[_open.id]);
-            _showUndo(scope === 'one' ? 'Ocorrência atualizada.' : (scope === 'future' ? 'Série dividida: esta e as próximas atualizadas.' : 'Todas as ocorrências atualizadas.'), snap);
+            if (!(await _flush('Salvando reunião…', () => novaData(dataNova)))) { setBusy(false); return; }
+            _showUndo(scope === 'one' ? 'Ocorrência atualizada.' : (scope === 'future' ? 'Série dividida: esta e as próximas atualizadas.' : 'Todas as ocorrências atualizadas.'), _lastTx);
         }
         reuCloseForm();
         if (!_open || _open.id !== id || scope !== 'all') {
@@ -1220,43 +1340,57 @@ async function reuSaveForm() {
             };
             openWhenReady();
         }
-    } catch (e) { _fail(e); setBusy(false); }
+    } catch (e) { _txAbort(); _fail(e); setBusy(false); }
 }
 
 async function reuDelete(id) {
     const r = _data[id];
     if (!r) return;
+    if (!_canDelete(r)) { _toast('Só o organizador, co-organizadores e administradores excluem reuniões.', 'error'); return; }
     const key = (_open && _open.id === id) ? _open.date : null;
+    const me = _me();
+    const marca = () => ({ em: _agora(), por: me.id, porNome: me.name });
+    const lixeira = `<br><small>Fica na lixeira por ${LIXEIRA_DIAS} dias.</small>`;
     if (_isRecurring(r) && key) {
         const scope = await _askScope('Excluir reunião recorrente');
         if (!scope) return;
-        const snap = _snapshot([id]);
-        if (scope === 'all' || (scope === 'future' && key <= r.data)) _commit('reunioes/' + id, null);
-        else if (scope === 'one') _commit('reunioes/' + id + '/excecoes/' + key, { excluida: true });
-        else {
-            const next = _clean(r);
-            next.recorrencia.ate = _addDays(key, -1);
-            next.excecoes = _shiftExc(r.excecoes, 0, k => k < key);
-            _commit('reunioes/' + id, next);
-        }
+        if (!(await _ready('Excluindo…'))) return;
+        const r = _data[id];
+        if (!r) return;
+        try {
+            if (scope === 'all' || (scope === 'future' && key <= r.data)) _commit('reunioes/' + id + '/deleted', marca());
+            else if (scope === 'one') { const m = marca(); _commit('reunioes/' + id + '/excecoes/' + key, { excluida: true, excluidaEm: m.em, excluidaPor: m.porNome }, true); }
+            else {
+                // a parte excluída vira uma série na lixeira, com as atas dela
+                const tail = _clean(r), tid = _uid('reu_');
+                Object.assign(tail, { id: tid, data: key, serieOrigem: r.serieOrigem || r.id, excecoes: _shiftExc(r.excecoes, 0, k => k >= key), deleted: marca() });
+                delete tail.topicos;
+                const next = _clean(r);
+                next.recorrencia.ate = _addDays(key, -1);
+                next.excecoes = _shiftExc(r.excecoes, 0, k => k < key);
+                _commit('reunioes/' + tid, tail);
+                _commit('reunioes/' + id, next);
+            }
+        } catch (e) { _txAbort(); _fail(e); return; }
         if (!(await _flush('Excluindo…'))) return;
         reuCloseForm(); reuCloseDetail(true);
-        _showUndo(scope === 'one' ? 'Ocorrência excluída.' : (scope === 'future' ? 'Esta e as próximas ocorrências excluídas.' : 'Série excluída.'), snap);
+        _showUndo((scope === 'one' ? 'Ocorrência excluída.' : (scope === 'future' ? 'Esta e as próximas ocorrências excluídas.' : 'Série excluída.')) + lixeira, _lastTx);
         return;
     }
     const go = async () => {
         try {
-            _commit('reunioes/' + id, null);
+            if (!(await _ready('Excluindo reunião…')) || !_data[id]) return;
+            _commit('reunioes/' + id + '/deleted', marca());
             if (!(await _flush('Excluindo reunião…'))) return;
-            _toast('Reunião excluída.', 'success');
             reuCloseForm();
             reuCloseDetail(true);
-        } catch (e) { _fail(e); }
+            _showUndo('Reunião excluída.' + lixeira, _lastTx);
+        } catch (e) { _txAbort(); _fail(e); }
     };
     if (typeof window._showConfirmDialog === 'function') {
         window._showConfirmDialog({
             title: 'Excluir reunião?',
-            message: `"${_esc(r.titulo)}"${_isRecurring(r) ? ' e todas as suas repetições' : ''} serão excluídas, incluindo pauta e ata.`,
+            message: `"${_esc(r.titulo)}"${_isRecurring(r) ? ', com todas as suas repetições,' : ''} vai para a lixeira e pode ser restaurada por ${LIXEIRA_DIAS} dias.`,
             confirmLabel: 'Excluir', confirmClass: 'confirm-dlg-btn--danger', icon: 'fa-trash',
             iconClass: 'confirm-dlg-icon--danger', onConfirm: go
         });
@@ -1306,8 +1440,7 @@ function _ensureDrawer() {
 function reuOpen(id, date) {
     const r = _data[id];
     if (!r) { _toast('Reunião não encontrada.', 'error'); return; }
-    if (_open && _dirty && _open.id !== id) { _toast('Salve ou descarte as alterações da reunião aberta antes.', 'error'); return; }
-    if (!date || !_occursOn(r, date)) {
+    if (!date || !_dataValida(r, date)) {
         date = r.data;
         if (_isRecurring(r)) {
             const t = _today();
@@ -1316,22 +1449,26 @@ function reuOpen(id, date) {
             }
         }
     }
-    if (!_open || _open.id !== id) { _histReset(); _tab = 'pauta'; _dirty = false; _sessUploads = []; _pendDel = []; _openSnap = _clean(r); }
+    const outra = !_open || _open.id !== id, outraData = outra || _open.date !== date;
+    if (_sujo() && outraData) { _toast('Salve ou descarte as alterações da reunião aberta antes.', 'error'); return; }
+    if (outra) { _tab = 'pauta'; _dirty = false; _sessUploads = []; _pendDel = []; }
+    if (outraData) { _novas = {}; _rascAtivo = false; clearTimeout(_rascTimer); _histReset(); _confl = []; _openGone = false; _openRaw = _clean(_server[id] || r); _openSnap = _clean(r); }
     _open = { id, date };
     _ensureDrawer();
     _renderDetail();
     document.getElementById('reuDrawer').classList.add('open');
     document.getElementById('reuDrawerBk').classList.add('open');
+    if (outraData) _ofereceRascunho();
 }
 function reuCloseDetail(force) {
-    if (_dirty && !force) {
+    if (_sujo() && !force) {
         if (typeof window._showConfirmDialog === 'function') {
             window._showConfirmDialog({ title: 'Alterações não salvas', message: 'Você tem alterações que ainda não foram salvas. Deseja descartá-las e fechar?',
                 confirmLabel: 'Descartar e fechar', confirmClass: 'confirm-dlg-btn--danger', icon: 'fa-floppy-disk', onConfirm: () => { reuDetailDiscard(); reuCloseDetail(true); } });
         }
         return;
     }
-    if (_dirty) reuDetailDiscard();
+    if (_sujo()) reuDetailDiscard();
     _closePop();
     _open = null;
     const d = document.getElementById('reuDrawer'), b = document.getElementById('reuDrawerBk');
@@ -1394,10 +1531,17 @@ function _setSaveInd() {
 }
 // Rascunho do detalhe: nada é gravado até clicar em "Salvar".
 let _dirty = false;          // há alterações não salvas na reunião aberta
-let _openSnap = null;        // cópia da reunião ao abrir/salvar (para descartar)
+let _novas = {};             // texto digitado em "Nova linha" e ainda não adicionado: { caminhoDoTópico: texto }
+let _openSnap = null;        // versão do banco em que o rascunho se baseia (com a pauta-modelo preenchida)
+let _openRaw = null;         // a mesma versão, exatamente como está no banco
+let _openGone = false;       // a reunião aberta foi excluída por outra pessoa
+let _confl = [];             // campos alterados por você e por outra pessoa ao mesmo tempo
+let _server = {}, _serverOk = false;   // último estado recebido do banco (todas as reuniões)
+let _tx = {}, _txOrig = {}, _txRaw = {};   // gravação em montagem
+let _lastTx = null;          // última gravação (para desfazer)
+let _late = [];              // gravações que passaram do tempo e ainda não tiveram resposta
 let _sessUploads = [];       // arquivos enviados nesta edição (apagar se descartar)
-let _pendDel = [];           // anexos removidos no rascunho (apagar só ao salvar)
-let _pending = [];           // gravações reais aguardando confirmação do banco
+let _pendDel = [];           // anexos removidos no rascunho (arquivo apagado ao salvar, se ninguém mais usa)
 
 function _withTimeout(p, ms) {
     return Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('Tempo esgotado ao salvar. Verifique a conexão.')), ms || 20000))]);
@@ -1410,25 +1554,328 @@ function _rerender() {
     _renderDetail();
     if (typeof currentTab !== 'undefined' && currentTab === 'reunioes') _renderMain();
 }
-// Gravação real no Firebase (fora do rascunho). A promessa entra em _pending
-// e _flush() espera o banco confirmar exibindo o carregamento.
-function _commit(path, val, patch) {
-    _applyPatch(path, val, patch);
-    _rerender();
-    const pr = _withTimeout(patch ? _update(path, val) : _set(path, val));
-    _pending.push(pr);
-    pr.catch(() => {});
-    return pr;
+// --- Comparação e mesclagem ---------------------------------------------------
+// O banco não guarda null, {} nem []: todos equivalem a "não existe".
+const _isObj = v => !!v && typeof v === 'object' && !Array.isArray(v);
+function _vazio(v) {
+    if (v === null || v === undefined) return true;
+    if (typeof v !== 'object') return false;
+    return Object.keys(v).every(k => _vazio(v[k]));
 }
-async function _flush(msg) {
-    const list = _pending.splice(0);
-    if (!list.length) return true;
-    if (typeof window.showGlobalLoading === 'function') window.showGlobalLoading(msg || 'Salvando no banco de dados…');
-    try { await Promise.all(list); return true; }
-    catch (e) { _fail(e); return false; }
-    finally { if (typeof window.hideGlobalLoading === 'function') window.hideGlobalLoading(); }
+function _eq(a, b) {
+    const va = _vazio(a), vb = _vazio(b);
+    if (va || vb) return va && vb;
+    if (typeof a !== 'object' || typeof b !== 'object') return a === b;
+    if (Array.isArray(a) !== Array.isArray(b)) return false;
+    if (Array.isArray(a)) return a.length === b.length && a.every((x, i) => _eq(x, b[i]));
+    return [...new Set(Object.keys(a).concat(Object.keys(b)))].every(k => _eq(a[k], b[k]));
+}
+function _getIn(o, ks) { return ks.reduce((x, k) => (x === null || x === undefined ? undefined : x[k]), o); }
+// Caminhos (mínimos e sem sobreposição) que levam `a` até `b`
+function _diff(a, b, path, out) {
+    if (_eq(a, b)) return out;
+    if (_isObj(a) && _isObj(b) && !_vazio(a) && !_vazio(b)) {
+        new Set(Object.keys(a).concat(Object.keys(b))).forEach(k => _diff(a[k], b[k], path + '/' + k, out));
+    } else out[path] = _vazio(b) ? null : _clean(b);
+    return out;
+}
+// Mescla de 3 vias: b = onde comecei, m = meu rascunho, t = banco agora.
+// Na dúvida preserva conteúdo: excluir × editar mantém o editado.
+function _merge3(b, m, t, path, conf) {
+    if (_eq(m, b)) return t;
+    if (_eq(t, b) || _eq(m, t)) return m;
+    const vm = _vazio(m), vt = _vazio(t);
+    if (Array.isArray(m) && Array.isArray(t)) {
+        const has = (arr, x) => arr.some(y => _eq(x, y));
+        const base = Array.isArray(b) ? b : [];
+        return t.filter(x => has(m, x) || !has(base, x)).concat(m.filter(x => !has(t, x) && !has(base, x)));
+    }
+    if (_isObj(m) && _isObj(t) && !vm && !vt) {
+        const out = {};
+        new Set(Object.keys(m).concat(Object.keys(t))).forEach(k => {
+            const v = _merge3(_isObj(b) ? b[k] : undefined, m[k], t[k], path.concat(k), conf);
+            if (v !== undefined && v !== null) out[k] = v;
+        });
+        return out;
+    }
+    const ult = path[path.length - 1];
+    if (ult !== 'atualizadoEm' && ult !== 'ordem') conf.push({ path });
+    return vm ? t : m;
+}
+// Adota o estado recebido do banco. A reunião aberta com rascunho não é sobrescrita:
+// o que os outros salvaram entra no rascunho e só os campos que você mexeu ficam seus.
+function _adopt() {
+    const local = _open ? _data[_open.id] : null;
+    const manter = local && (_dirty || _hist.length || _redo.length);
+    _data = {};
+    Object.keys(_server).forEach(k => { if (_server[k] && !_server[k].deleted && _visible(_server[k])) _data[k] = _clean(_server[k]); });
+    if (_open) {
+        const id = _open.id, t = _server[id] && !_server[id].deleted ? _server[id] : null;
+        if (manter && t && (_dirty || _data[id])) {
+            _openGone = false;
+            if (!_eq(t, _openRaw)) {
+                const base = _openSnap, novo = _fillModelo(_clean(t)), conf = [];
+                const merged = _merge3(base, local, novo, [], conf) || novo;
+                _hist = _hist.map(h => _clean(_merge3(base, h, novo, [], []) || novo));
+                _redo = _redo.map(h => _clean(_merge3(base, h, novo, [], []) || novo));
+                _openRaw = _clean(t); _openSnap = _clean(novo);
+                _data[id] = _clean(merged);
+                if (_dirty && conf.length) {
+                    conf.forEach(c => { _confl = _confl.filter(x => x.path.join('/') !== c.path.join('/')).concat(c); });
+                    _toast('Outra pessoa alterou os mesmos campos desta reunião. Confira antes de salvar.', 'error');
+                }
+            } else _data[id] = local;
+        } else if (manter && _dirty) {
+            if (!_openGone) _toast('Esta reunião foi excluída por outra pessoa. Seu rascunho foi mantido.', 'error');
+            _openGone = true;
+            _data[id] = local;
+        } else if (_data[id]) {
+            _openGone = false; _confl = [];
+            _openRaw = _clean(t); _openSnap = _clean(_data[id]);
+        }
+    }
+    _refreshBadge();
+    if (typeof currentTab !== 'undefined' && currentTab === 'reunioes') _renderMain();
+    if (_open) {
+        if (_data[_open.id]) _renderDetail();
+        else reuCloseDetail(true);
+    }
+}
+
+// --- Gravação -------------------------------------------------------------------
+// _commit() só monta a gravação (estado local); _flush() compara com a versão de origem e
+// envia apenas os caminhos alterados numa única atualização atômica: ou grava tudo, ou nada.
+function _commit(path, val, patch) {
+    const ks = path.split('/');
+    if (ks[0] !== 'reunioes') { _txRaw[path] = _clean(val); return; }
+    const id = ks[1];
+    if (!_data[id] && ks.length > 2) throw new Error('Esta reunião foi excluída por outra pessoa.');
+    if (!(id in _tx)) _tx[id] = _data[id] ? _clean(_data[id]) : null;
+    if (!(id in _txOrig)) _txOrig[id] = _data[id] ? _clean(_data[id]) : null;
+    _applyPatch(path, val, patch);
+}
+function _restoreOrig(orig) {
+    Object.keys(orig).forEach(id => { if (orig[id]) _data[id] = orig[id]; else delete _data[id]; });
+}
+function _txAbort() { _restoreOrig(_txOrig); _tx = {}; _txOrig = {}; _txRaw = {}; _rerender(); }
+// Ida e volta ao servidor antes de montar a gravação: confirma a conexão e garante que as
+// alterações dos outros já chegaram. Sem conexão nada é enfileirado.
+async function _ready(msg) {
+    const unlock = _lockScreen(msg || 'Verificando a conexão…');
+    try { await _withTimeout(window.firebaseGet(_ref('reunioesPing')), 10000); return true; }
+    catch (e) { console.warn('[reunioes]', e); _toast('Sem conexão com o banco de dados. Nada foi gravado; tente novamente.', 'error'); return false; }
+    finally { await unlock(0); }
+}
+// Versão anterior: o que desfaz esta gravação, por reunião. Vai na mesma atualização atômica.
+function _versoes(inv, existia) {
+    const por = {}, out = {}, me = _me();
+    Object.keys(inv).forEach(p => {
+        const ks = p.split('/');
+        if (ks.length > 2 && existia(ks[1])) (por[ks[1]] = por[ks[1]] || []).push([ks.slice(2).join('/'), inv[p]]);
+    });
+    Object.keys(por).forEach(id => {
+        out['reunioesVersoes/' + id + '/' + _uid('v')] = { em: { '.sv': 'timestamp' }, por: me ? me.id : '', porNome: me ? me.name : '', inv: JSON.stringify(por[id]) };
+    });
+    return out;
+}
+// Arquivo removido de uma reunião: entra na fila e só é apagado após VERSOES_DIAS, se ninguém o usar
+function _agendaArquivo(a) {
+    if (!a || (!a.blobId && !a.fileId)) return;
+    _commit('reunioesArquivos/' + _uid('f'), { blobId: a.blobId || null, fileId: a.fileId || null, em: { '.sv': 'timestamp' } });
+}
+async function _flush(msg, aoGravar) {
+    const tx = _tx, orig = _txOrig, raw = _txRaw;
+    _tx = {}; _txOrig = {}; _txRaw = {};
+    const fwd = {}, inv = {};
+    Object.keys(tx).forEach(id => _diff(tx[id], _data[id], 'reunioes/' + id, fwd));
+    Object.keys(fwd).forEach(p => {
+        const ks = p.split('/'), v = _getIn(tx[ks[1]], ks.slice(2));
+        inv[p] = _vazio(v) ? null : _clean(v);
+    });
+    const ok = await _send(Object.assign({}, fwd, raw, _versoes(inv, id => !!tx[id])), msg, aoGravar, orig);
+    if (ok) _lastTx = { fwd, inv };
+    return ok;
+}
+async function _send(map, msg, aoGravar, orig) {
+    const unlock = _lockScreen(msg || 'Salvando no banco de dados…');
+    let ok = false;
+    _saving++;
+    try {
+        if (_late.length) await _withTimeout(Promise.all(_late));   // gravação anterior ainda sem resposta
+        if (Object.keys(map).length) {
+            let respondeu = false, tarde = false;
+            const fim = window.firebaseUpdate(_ref(''), map).then(() => { respondeu = true; }, e => { respondeu = true; if (tarde) _voltaRascunho(map); throw e; });
+            fim.catch(() => {});
+            try { await _withTimeout(fim); }
+            catch (e) {
+                if (!respondeu) {
+                    tarde = true;
+                    const l = fim.catch(() => {}).then(() => { _late = _late.filter(x => x !== l); });
+                    _late.push(l);
+                }
+                throw e;
+            }
+        }
+        ok = true;
+    } catch (e) { _restoreOrig(orig || {}); _fail(e); }
+    _saving--;
+    try {
+        if (ok && aoGravar) aoGravar();
+        if (_serverOk && !_saving) _adopt(); else _rerender();
+    } finally { await unlock(); }
+    return ok;
+}
+// Gravação que passou do tempo e depois foi recusada: devolve as mudanças ao rascunho aberto
+function _voltaRascunho(map) {
+    if (!_open || !_data[_open.id]) return;
+    const pre = 'reunioes/' + _open.id + '/';
+    const ps = Object.keys(map).filter(p => p.indexOf(pre) === 0);
+    if (!ps.length) return;
+    ps.forEach(p => _applyLocal(p, map[p]));
+    _dirty = true; _rerender();
+    _toast('O banco recusou a gravação anterior. As alterações voltaram para o rascunho.', 'error');
+}
+// Bloqueia mouse e teclado enquanto o banco não confirma. Dentro do portal (iframe de
+// mesma origem) cobre também o menu do portal. Devolve a função que libera a tela.
+let _locks = 0, _unlockNow = null;
+function _lockScreen(msg) {
+    const t0 = Date.now();
+    if (++_locks === 1) {
+        const wins = [window];
+        try { if (window.top !== window && window.top.document.body) wins.push(window.top); } catch (e) { /* outra origem */ }
+        const key = e => { e.preventDefault(); e.stopImmediatePropagation(); };
+        const leave = e => { e.preventDefault(); e.returnValue = ''; };
+        const els = wins.map(w => {
+            const d = w.document, el = d.createElement('div');
+            el.className = 'reu-save-lock';
+            el.setAttribute('role', 'alert');
+            el.style.cssText = 'position:fixed;inset:0;z-index:2147483647;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;background:rgba(15,23,42,.6);cursor:wait;touch-action:none';
+            // com o portal coberto, só ele mostra a animação (evita dois círculos na tela)
+            if (w === wins[wins.length - 1]) {
+                const sp = d.createElement('div');
+                // SVG animado (SMIL): continua girando no modo desempenho, que zera animações CSS
+                sp.innerHTML = '<svg width="58" height="58" viewBox="0 0 50 50" fill="none" stroke-width="4"><circle cx="25" cy="25" r="21" stroke="rgba(255,255,255,.25)"/><path d="M25 4a21 21 0 0 1 21 21" stroke="#fff" stroke-linecap="round"><animateTransform attributeName="transform" type="rotate" from="0 25 25" to="360 25 25" dur=".8s" repeatCount="indefinite"/></path></svg>';
+                const tx = d.createElement('div');
+                tx.style.cssText = 'color:#fff;font:600 15px system-ui,sans-serif;text-align:center;padding:0 20px';
+                tx.textContent = msg;
+                el.append(sp, tx);
+            } else el.style.background = 'transparent';
+            d.body.appendChild(el);
+            w.addEventListener('keydown', key, true);
+            w.addEventListener('beforeunload', leave);
+            return el;
+        });
+        _unlockNow = () => {
+            wins.forEach((w, i) => {
+                els[i].remove();
+                w.removeEventListener('keydown', key, true);
+                w.removeEventListener('beforeunload', leave);
+            });
+            window.removeEventListener('pagehide', _unlockNow);
+            _unlockNow = null;
+        };
+        window.addEventListener('pagehide', _unlockNow);
+    }
+    return async min => {
+        // tempo mínimo para a animação não piscar em gravações rápidas
+        const rest = (min === undefined ? 500 : min) - (Date.now() - t0);
+        if (rest > 0) await new Promise(r => setTimeout(r, rest));
+        if (--_locks === 0 && _unlockNow) _unlockNow();
+    };
 }
 // Alteração feita na reunião aberta → só no rascunho local; demais → gravação real
+// --- Trabalho não salvo -----------------------------------------------------------
+const _temNova = () => Object.values(_novas).some(t => String(t || '').trim());
+// Há algo na reunião aberta que se perderia ao fechar?
+function _sujo() { return !!_open && (_dirty || _temNova()); }
+function reuNovaInput(inp, tp) {
+    const antes = _sujo();
+    if (inp.value) _novas[tp] = inp.value; else delete _novas[tp];
+    _autogrow(inp);
+    if (antes !== _sujo()) _renderDetail(); else _guardaRascunho();   // mostra/oculta Salvar e Descartar
+}
+// Ao salvar, o que ficou no campo "Nova linha" entra como linha de texto do tópico
+function _absorveNovas() {
+    const n = _novas; _novas = {};
+    Object.keys(n).forEach(tp => {
+        const txt = String(n[tp] || '').replace(/\s+$/, '');
+        if (!txt.trim()) return;
+        if (_getAt(tp)) reuItemAdd(tp, txt, null, 'texto');
+        else {   // tópico excluído por outra pessoa enquanto o texto era digitado
+            const id = _uid('i');
+            _write(tp.slice(0, tp.lastIndexOf('/')) + '/' + _uid('t'), { titulo: 'Texto recuperado', texto: '', ordem: Date.now(),
+                itens: { [id]: { texto: txt, tipo: 'texto', checked: false, responsavel: '', ordem: Date.now() } } });
+        }
+    });
+}
+// Cópia do rascunho nesta aba do navegador (sessionStorage): sobrevive a F5, à saída por
+// inatividade e ao portal fechar o módulo em segundo plano. Some ao fechar a aba.
+const _RASC = 'reu_rasc_';
+let _rascTimer = null, _rascAtivo = false;
+function _rascKey(id, date) { const me = _me(); return _RASC + (me ? me.id : '') + '|' + id + '|' + date; }
+function _rascRemove(id, date) { try { sessionStorage.removeItem(_rascKey(id, date)); } catch (_) {} }
+function _guardaRascunho(ja) {
+    clearTimeout(_rascTimer);
+    const gravar = () => {
+        if (!_open || !_data[_open.id]) return;
+        if (!_sujo()) { if (_rascAtivo) { _rascRemove(_open.id, _open.date); _rascAtivo = false; } return; }
+        try {
+            sessionStorage.setItem(_rascKey(_open.id, _open.date), JSON.stringify({ id: _open.id, date: _open.date, titulo: _data[_open.id].titulo || '',
+                base: _openSnap, meu: _data[_open.id], novas: _novas, uploads: _sessUploads, em: Date.now() }));
+            _rascAtivo = true;
+        } catch (e) { console.warn('[reunioes] rascunho não guardado:', e); }
+    };
+    if (ja) gravar(); else _rascTimer = setTimeout(gravar, 400);
+}
+function _rascLe(id, date) { try { return JSON.parse(sessionStorage.getItem(_rascKey(id, date)) || 'null'); } catch (_) { return null; } }
+// Ao abrir a reunião: oferece o rascunho guardado, mesclado com o que os outros já salvaram
+async function _ofereceRascunho() {
+    const id = _open.id, date = _open.date, d = _rascLe(id, date);
+    if (!d || !d.meu || _sujo()) return;
+    const ok = await _confirmBox({ titulo: 'Rascunho não salvo', icone: 'fa-clock-rotate-left', ok: 'Recuperar',
+        html: `Há alterações suas não salvas em <b>${_esc(d.titulo)}</b>, de ${new Date(d.em).toLocaleString('pt-BR')}.<br>Recuperar? Cancelar descarta o rascunho.` });
+    if (!_open || _open.id !== id || _open.date !== date || _sujo()) return;
+    if (!ok) { _rascRemove(id, date); return; }
+    _restauraRascunho(d);
+}
+function _restauraRascunho(d) {
+    const id = d.id, conf = [], atual = _clean(_openSnap);
+    _data[id] = _clean(_merge3(d.base, d.meu, atual, [], conf) || atual);
+    _confl = conf; _novas = d.novas || {}; _sessUploads = d.uploads || [];
+    _histReset();
+    _dirty = !_eq(_data[id], _openSnap);
+    _rerender();
+    _toast('Rascunho recuperado. Clique em Salvar para gravar.', 'success');
+}
+// Depois de recarregar: avisa do rascunho mais recente e abre a reunião
+let _rascAvisou = false;
+function _avisaRascunho() {
+    if (_rascAvisou || !_serverOk || !_me()) return;
+    _rascAvisou = true;
+    const pre = _RASC + _me().id + '|';
+    let achado = null;
+    try {
+        for (let i = 0; i < sessionStorage.length; i++) {
+            const k = sessionStorage.key(i);
+            if (k.indexOf(pre) !== 0) continue;
+            const d = JSON.parse(sessionStorage.getItem(k) || 'null');
+            if (d && _data[d.id] && (!achado || d.em > achado.em)) achado = d;
+        }
+    } catch (_) {}
+    if (achado && !_open) reuOpen(achado.id, achado.date);
+}
+// Campo em edição ainda não confirmado entra no rascunho antes de a página sair
+function _confirmaCampo() {
+    const a = document.activeElement, box = document.getElementById('reuDrawer');
+    if (a && box && box.contains(a) && a.blur) a.blur();
+}
+function _formSujo() { return !!_form && !!_formIni && !_eq(_form, _formIni); }
+window.addEventListener('beforeunload', e => {
+    _confirmaCampo();
+    _guardaRascunho(true);
+    if (_sujo() || _formSujo()) { e.preventDefault(); e.returnValue = ''; }
+});
+window.addEventListener('pagehide', () => { _confirmaCampo(); _guardaRascunho(true); });
 // Histórico do rascunho (Ctrl+Z / Ctrl+Y)
 let _hist = [], _redo = [];
 function _histReset() { _hist = []; _redo = []; }
@@ -1438,7 +1885,7 @@ function _histStep(back) {
     if (!from.length) return false;
     to.push(_clean(_data[_open.id]));
     _data[_open.id] = from.pop();
-    _dirty = JSON.stringify(_data[_open.id]) !== JSON.stringify(_openSnap);
+    _dirty = !_eq(_data[_open.id], _openSnap);
     _rerender();
     return true;
 }
@@ -1460,22 +1907,35 @@ function _write(path, val, patch) {
         const r0 = _data[_open.id];
         if (fm && !['excecoes', 'topicos'].includes(fm[1]) && _isRecurring(r0)) {
             const ov = ((r0.excecoes || {})[_open.date] || {}).ov;
-            if (ov) delete ov[fm[1]];
+            if (ov && fm[1] !== 'anexos') delete ov[fm[1]];   // anexos: os só desta ocorrência somam aos da série
         }
         _hist.push(_clean(_data[_open.id])); if (_hist.length > 100) _hist.shift(); _redo = [];
         _applyPatch(path, val, patch);
         _dirty = true;
         _rerender();
-        return Promise.resolve();
+        return Promise.resolve(true);
     }
-    return _commit(path, val, patch);
+    _commit(path, val, patch);
+    return _flush();
 }
 function _deleteStored(a) {
     if (!a) return;
     if (a.blobId && typeof window._deleteImgBlob === 'function') window._deleteImgBlob(a.blobId);
     if (a.fileId && typeof driveDelete === 'function') driveDelete(a.fileId).catch(() => {});
 }
-const _SERIES_SKIP = ['mkDefs', 'topicosModelo', 'excecoes', 'atualizadoEm', 'id', 'criadoEm', 'criadoPor', 'serieOrigem', 'data', 'horaInicio', 'horaFim', 'recorrencia', 'topicos'];
+// Apaga os arquivos que nenhuma reunião usa mais (outras ocorrências, série dividida, Ctrl+Z…)
+function _gc(anexos) {
+    if (!_serverOk || !anexos.length) return;
+    const uso = new Set();
+    (function walk(o) {
+        if (!o || typeof o !== 'object') return;
+        if (o.blobId) uso.add('b' + o.blobId);
+        if (o.fileId) uso.add('f' + o.fileId);
+        Object.keys(o).forEach(k => walk(o[k]));
+    })(_server);
+    anexos.forEach(a => { if (a && !uso.has('b' + a.blobId) && !uso.has('f' + a.fileId)) _deleteStored(a); });
+}
+const _SERIES_SKIP = ['mkDefs', 'topicosModelo', 'modeloDesde', 'deleted', 'excecoes', 'atualizadoEm', 'id', 'criadoEm', 'criadoPor', 'serieOrigem', 'data', 'horaInicio', 'horaFim', 'recorrencia', 'topicos'];
 const _FIELD_LABEL = { titulo: 'título', descricao: 'descrição', cor: 'cor', participantes: 'participantes', vinculos: 'vínculos', anexos: 'anexos', meetUrl: 'link do Meet', status: 'status', lembreteMin: 'lembrete', presenca: 'presença', topicosModelo: 'modelo da pauta' };
 function _baseDiff(a, b) {
     const ch = {};
@@ -1498,8 +1958,10 @@ function _askSave(opts) {
         const el = document.createElement('div');
         el.className = 'reu-overlay reu-overlay--top open';
         el.style.zIndex = '10300';   // acima de popovers e da reunião
-        const scopes = [['future', 'Esta e as próximas', 'Aplica a partir de ' + _fmtDate(opts.day) + (opts.pauta ? '. A pauta é espelhada nas próximas; as anteriores não mudam.' : '.')],
-            ['one', 'Apenas esta ocorrência', 'As alterações valem só para ' + _fmtDate(opts.day) + '.']];
+        const prot = opts.protegidas || [];
+        const scopes = [['one', 'Apenas esta ocorrência', 'As alterações valem só para ' + _fmtDate(opts.day) + '.'],
+            ['future', 'Esta e as próximas', 'Aplica a partir de ' + _fmtDate(opts.day) + (opts.pauta ? '. A pauta é espelhada nas próximas que ainda não têm pauta própria; as anteriores não mudam.'
+                + (prot.length ? ' Serão preservadas: ' + prot.slice(0, 8).map(d => _fmtDate(d).slice(0, 5)).join(', ') + (prot.length > 8 ? ' e mais ' + (prot.length - 8) : '') + '.' : '') : '.')]];
         if (opts.base) scopes.push(['all', 'Todas as ocorrências', 'Aplica à série inteira' + (opts.pauta ? ' (pauta: atas anteriores preservadas).' : '.')]);
         el.innerHTML = `<div class="reu-modal reu-modal--scope">
             <div class="reu-modal-head"><h3><i class="fas fa-floppy-disk"></i> Salvar alterações</h3></div>
@@ -1526,41 +1988,86 @@ function _askSave(opts) {
         document.body.appendChild(el);
     });
 }
-// Espelha a pauta desta ocorrência nas próximas: congela as anteriores com o
-// modelo antigo, limpa pautas próprias das futuras e grava o novo modelo.
+// A ocorrência tem pauta/ata própria? (tópicos diferentes do modelo, já realizada ou passada)
+function _pautaPropria(r, d) {
+    const e = (r.excecoes || {})[d];
+    if (!e || e.excluida || _vazio(e.topicos)) return false;
+    return d < _today() || (!!e.status && e.status !== 'agendada') || !_eq(e.topicos, r.topicosModelo);
+}
+function _protegidas(r, key) { return Object.keys(r.excecoes || {}).filter(d => d > key && _pautaPropria(r, d)).sort(); }
+// Espelha a pauta desta ocorrência nas próximas: congela as anteriores e as já ocorridas com
+// o modelo antigo e grava o novo modelo. Nunca mexe em ocorrência com pauta própria.
 function _propagatePauta(sid, key, topicos) {
     const r = _data[sid]; if (!r) return;
-    const exc = r.excecoes || {}, old = r.topicosModelo;
-    if (old) for (let d = r.data, g = 0; d < key && g < 1500; d = _addDays(d, 1), g++) {
-        if (_occursOn(r, d) && !(exc[d] && (exc[d].topicos || exc[d].excluida))) _commit('reunioes/' + sid + '/excecoes/' + d + '/topicos', _clean(old));
+    const exc = _clean(r.excecoes || {}), old = r.topicosModelo, hoje = _today();
+    const limpar = Object.keys(exc).filter(d => d > key && exc[d] && !exc[d].excluida && !_vazio(exc[d].topicos) && !_pautaPropria(r, d));
+    const fixa = d => d < key || (d > key && (d < hoje || (exc[d] && exc[d].status && exc[d].status !== 'agendada')));
+    const ate = [key, hoje].concat(Object.keys(exc)).sort().pop();
+    const desde = _vazio(old) ? key : (r.modeloDesde && key < r.modeloDesde ? key : null);
+    if (old || !_vazio(r.topicos)) for (let d = r.data, g = 0; d <= ate && g < 8000; d = _addDays(d, 1), g++) {
+        const pauta = _pautaRaiz(r, d) || _modelo(r, d);
+        if (!_vazio(pauta) && fixa(d) && _occursOn(r, d) && !(exc[d] && (!_vazio(exc[d].topicos) || exc[d].excluida))) _commit('reunioes/' + sid + '/excecoes/' + d + '/topicos', _clean(pauta));
     }
-    Object.keys(exc).forEach(d => { if (d > key && exc[d] && exc[d].topicos) _commit('reunioes/' + sid + '/excecoes/' + d + '/topicos', null); });
+    if (desde) _commit('reunioes/' + sid + '/modeloDesde', desde);
+    limpar.forEach(d => _commit('reunioes/' + sid + '/excecoes/' + d + '/topicos', null));
     _commit('reunioes/' + sid + '/topicosModelo', _tplFrom(topicos));
 }
-async function reuDetailSave() {
-    if (!_open || !_dirty) return;
-    const id = _open.id, key = _open.date, me = _me();
+// Campos que você e outra pessoa alteraram ao mesmo tempo
+async function _confirmConflito() {
+    const r = _open && _data[_open.id];
+    const list = _confl.filter(c => !_eq(_getIn(r, c.path), _getIn(_openSnap, c.path)));
+    if (!list.length) return true;
+    const NOME = { texto: 'texto', titulo: 'título', prazo: 'prazo', pai: 'posição' };
+    const linha = c => {
+        const i = c.path.indexOf('topicos');
+        const tp = i >= 0 ? _getIn(r, c.path.slice(0, i + 2)) : null;
+        const k = c.path[c.path.length - 1];
+        const deles = _getIn(_openSnap, c.path);
+        return `<li style="margin-bottom:8px"><b>${_esc((tp ? (tp.titulo || 'Tópico') + ' › ' : '') + (NOME[k] || _FIELD_LABEL[k] || (tp ? 'conteúdo' : k)))}</b><br><span style="opacity:.75">${
+            _vazio(deles) ? 'A outra pessoa excluiu.' : typeof deles === 'object' ? 'A outra pessoa também alterou.' : 'Versão da outra pessoa: “' + _esc(String(deles).slice(0, 300)) + '”'}</span></li>`;
+    };
+    return _confirmBox({ titulo: 'Alteração simultânea', icone: 'fa-triangle-exclamation', perigo: true, ok: 'Salvar a minha versão',
+        html: `Outra pessoa salvou estes campos enquanto você editava. Ao salvar, a sua versão substitui a dela neles; o restante é mantido.<ul style="margin:10px 0 0;padding-left:18px;max-height:40vh;overflow:auto">${list.map(linha).join('')}</ul>` });
+}
+// O que mudou no rascunho em relação à versão de origem
+function _draftInfo(id, key, me) {
     const cur = _clean(_data[id]), snap = _openSnap || {};
     const rec = _isRecurring(cur);
     const ch = _baseDiff(snap, cur);
     const excOf = o => (o.excecoes || {})[key] || null;
-    const pautaOf = o => JSON.stringify(rec ? ((excOf(o) || {}).topicos || null) : (o.topicos || null));
-    const pauta = pautaOf(snap) !== pautaOf(cur);
+    const topOf = o => rec ? (excOf(o) || {}).topicos : o.topicos;
+    const pauta = !_eq(topOf(snap), topOf(cur));
     const parts = Object.keys(ch).map(k => _FIELD_LABEL[k] || k);
     if (pauta) parts.unshift('pauta');
-    if (rec && !pauta && JSON.stringify(excOf(snap)) !== JSON.stringify(excOf(cur))) parts.push('ocorrência');
-    const resumo = [...new Set(parts)].join(', ');
+    if (rec && !pauta && !_eq(excOf(snap), excOf(cur))) parts.push('ocorrência');
     const inv = new Set((cur.participantes || []).map(String));
     if (cur.criadoPor) inv.add(String(cur.criadoPor));
     const addResp = tps => Object.values(tps || {}).forEach(t => { if (!t) return; (t.resp || []).forEach(u => inv.add(String(u))); Object.values(t.itens || {}).forEach(it => _resps(it).forEach(u => inv.add(u))); });
-    addResp(rec ? (excOf(cur) || {}).topicos : cur.topicos); addResp(cur.topicosModelo);
-    const others = [...inv].filter(x => x && (!me || x !== me.id));
-    const ans = await _askSave({ rec, day: key, pauta, base: Object.keys(ch).length > 0, others: others.length, resumo });
+    addResp(topOf(cur)); addResp(cur.topicosModelo);
+    return { cur, snap, rec, ch, excOf, pauta, resumo: [...new Set(parts)].join(', '), others: [...inv].filter(x => x && (!me || x !== me.id)) };
+}
+async function reuDetailSave() {
+    if (!_open || _saving) return;
+    _absorveNovas();
+    if (!_dirty) return;
+    const id = _open.id, key = _open.date, me = _me();
+    const pre = _draftInfo(id, key, me);
+    const ans = await _askSave({ rec: pre.rec, day: key, pauta: pre.pauta, base: Object.keys(pre.ch).length > 0, others: pre.others.length, resumo: pre.resumo,
+        protegidas: pre.rec && pre.pauta ? _protegidas(pre.cur, key) : [] });
     if (!ans) return;
+    if (!(await _ready('Salvando reunião…'))) return;
+    const mesma = () => _open && _open.id === id && _open.date === key && _data[id];
+    if (!mesma()) return;
+    if (_openGone && !(await _confirmBox({ titulo: 'Reunião excluída', icone: 'fa-trash', perigo: true, ok: 'Restaurar e salvar',
+        html: 'Outra pessoa excluiu esta reunião enquanto você editava. Deseja restaurá-la com as suas alterações?' }))) return;
+    if (!(await _confirmConflito()) || !mesma()) return;
+    const { cur, snap, rec, ch, excOf, pauta, resumo, others } = _draftInfo(id, key, me);
     let finalId = id;
-    _dirty = false;
-    const rollback = () => { _pending.splice(0); _dirty = true; _data[id] = cur; _rerender(); };
     try {
+        _tx[id] = _openGone ? null : _clean(_openRaw);   // grava só a diferença para o que está no banco
+        _txOrig[id] = _clean(_data[id]);                 // se falhar, o rascunho volta intacto
+        // pauta só copiada do modelo para exibição (sem mudança): não congela nesta ocorrência
+        if (rec && !pauta && excOf(cur) && _vazio((excOf(_openRaw) || {}).topicos)) delete cur.excecoes[key].topicos;
         if (!rec) {
             cur.atualizadoEm = Date.now();
             _commit('reunioes/' + id, _clean(cur));
@@ -1579,7 +2086,25 @@ async function reuDetailSave() {
             const c2 = Object.assign({}, ch);
             delete c2.coOrg;
             if (Object.keys(c2).length) {
-                if (ans.scope !== 'one') { const e = restored.excecoes[key]; if (e && e.ov) Object.keys(c2).forEach(k => delete e.ov[k]); }
+                const ovAntes = ((excOf(snap) || {}).ov) || {};
+                if (ans.scope === 'one') {
+                    if (c2.anexos !== undefined) {   // só a diferença: novos desta data e removidos só aqui
+                        const sa = snap.anexos || {}, ca = cur.anexos || {}, ax = Object.assign({}, ((excOf(cur) || {}).ov || {}).anexos);
+                        new Set(Object.keys(sa).concat(Object.keys(ca))).forEach(k => { if (!_eq(sa[k], ca[k])) ax[k] = ca[k] ? _clean(ca[k]) : false; });
+                        c2.anexos = ax;
+                    }
+                } else {
+                    const e = restored.excecoes[key];
+                    Object.keys(c2).forEach(k => {
+                        if (k === 'anexos') return;
+                        // lista que nesta data tinha cópia própria: leva à série só o que a pessoa mudou
+                        if (Array.isArray(ovAntes[k])) {
+                            c2[k] = _merge3(ovAntes[k], cur[k] || [], snap[k] || [], [], []);
+                            if (e && !_eq(c2[k], cur[k])) { e.ov = e.ov || {}; e.ov[k] = _clean(cur[k] || []); return; }
+                        }
+                        if (e && e.ov) delete e.ov[k];
+                    });
+                }
                 finalId = _applyScoped(id, key, c2, ans.scope);
             } else {
                 restored.atualizadoEm = Date.now();
@@ -1599,22 +2124,34 @@ async function reuDetailSave() {
             others.forEach(uid => _commit('reunioesAvisos/' + uid + '/' + _uid('av'), av));
         }
         _notifyAdded(snap.participantes, cur.participantes, finalId, key, cur.titulo);
-        const ok = await _flush('Salvando reunião…');
-        if (!ok) { rollback(); return; }
-        _pendDel.forEach(_deleteStored);
-        _pendDel = []; _sessUploads = []; _histReset();
-        if (finalId !== id) _open.id = finalId;
-        _openSnap = _clean(_data[_open.id]);
-        _renderDetail();
+        const arquivos = _sessUploads;
+        _pendDel.forEach(_agendaArquivo);
+        const ok = await _flush('Salvando reunião…', () => {
+            _dirty = false; _openGone = false; _confl = [];
+            _rascRemove(id, key); _rascAtivo = false;
+            _pendDel = []; _sessUploads = []; _histReset();
+            if (finalId !== id && _open) _open.id = finalId;
+        });
+        if (!ok) return;
+        _gc(arquivos);
         _toast('Reunião salva' + (ans.notify && others.length ? ' · participantes notificados.' : '.'), 'success');
-    } catch (e) { rollback(); _fail(e); }
+    } catch (e) { _txAbort(); _fail(e); }
+}
+async function reuAskDiscard() {
+    if (!_sujo()) return;
+    const n = _sessUploads.length;
+    if (await _confirmBox({ titulo: 'Descartar alterações?', icone: 'fa-rotate-left', perigo: true, ok: 'Descartar',
+        html: 'Tudo o que você alterou nesta reunião e ainda não salvou será perdido' + (n ? `, inclusive ${n} anexo${n > 1 ? 's' : ''} enviado${n > 1 ? 's' : ''} agora` : '') + '.' })) reuDetailDiscard();
 }
 function reuDetailDiscard() {
     if (!_open) return;
-    _sessUploads.forEach(_deleteStored);
-    _sessUploads = []; _pendDel = []; _histReset();
-    if (_openSnap) _data[_open.id] = _clean(_openSnap);
+    const arquivos = _sessUploads;
+    _sessUploads = []; _pendDel = []; _histReset(); _confl = []; _novas = {};
     _dirty = false;
+    _rascRemove(_open.id, _open.date); _rascAtivo = false;
+    if (_openGone) { _openGone = false; delete _data[_open.id]; reuCloseDetail(true); }
+    else if (_openSnap) _data[_open.id] = _clean(_openSnap);
+    _gc(arquivos);
     _rerender();
 }
 
@@ -1755,11 +2292,19 @@ function _guard(path) { const r = _cur(); if (r && (_canEditPauta(r) || (path &&
 // Ocorrência sem pauta própria → copia o modelo da série para o rascunho
 function _materialize() {
     const r = _open && _data[_open.id];
-    if (!r || !_isRecurring(r) || !r.topicosModelo) return;
-    const fill = o => { if (!o) return; o.excecoes = o.excecoes || {}; const e = o.excecoes[_open.date] = o.excecoes[_open.date] || {}; if (!e.topicos) e.topicos = _clean(r.topicosModelo); };
+    if (!r || !_isRecurring(r)) return;
     const e0 = (r.excecoes || {})[_open.date];
     if (e0 && e0.topicos) return;
-    fill(r); if (_openSnap && _openSnap.id === r.id) fill(_openSnap);
+    _fillModelo(r); if (_openSnap && _openSnap.id === r.id) _fillModelo(_openSnap);
+}
+function _fillModelo(o) {
+    if (!o || !_open || !_isRecurring(o)) return o;
+    const modelo = _pautaRaiz(o, _open.date) || _modelo(o, _open.date);
+    if (!modelo) return o;
+    o.excecoes = o.excecoes || {};
+    const e = o.excecoes[_open.date] = o.excecoes[_open.date] || {};
+    if (!e.topicos) e.topicos = _clean(modelo);
+    return o;
 }
 function _renderDetail() {
     _materialize();
@@ -1790,6 +2335,7 @@ function _renderDetail() {
     }
     box.querySelectorAll('textarea.reu-autogrow').forEach(_autogrow);
     _setSaveInd();
+    _guardaRascunho();
 }
 // Altura = só as linhas com texto. Medir com o campo ainda sem largura (drawer abrindo,
 // aba oculta) dava uma altura enorme; espera ter largura e remede quando a largura muda.
@@ -1859,9 +2405,9 @@ function _detailHtml(r) {
         <div class="reu-x-row">
             <button class="reu-st reu-st--btn ${st.cls}" ${ed ? `onclick="reuPopStatus(this)"` : 'disabled'} title="${ed ? 'Alterar status' : ''}"><i class="fas ${st.icon}"></i> ${st.label}${ed ? ' <i class="fas fa-chevron-down reu-caret"></i>' : ''}</button>
             ${_isRecurring(r) ? `<span class="reu-occ-tag" title="Esta é uma ocorrência de uma série"><i class="fas fa-repeat"></i> Ocorrência de ${_fmtDate(o.day)}</span>` : ''}
-            ${_dirty ? '<span class="reu-save is-dirty"><i class="fas fa-circle"></i> Alterações não salvas</span>' : '<span class="reu-save is-ok"><i class="fas fa-check"></i> Salvo</span>'}
+            ${_sujo() ? '<span class="reu-save is-dirty"><i class="fas fa-circle"></i> Alterações não salvas</span>' : '<span class="reu-save is-ok"><i class="fas fa-check"></i> Salvo</span>'}
             <span style="flex:1"></span>
-            ${_dirty ? `<button class="reu-btn" onclick="reuDetailDiscard()"><i class="fas fa-rotate-left"></i> Descartar</button>
+            ${_sujo() ? `<button class="reu-btn" onclick="reuAskDiscard()"><i class="fas fa-rotate-left"></i> Descartar</button>
                         <button class="reu-btn reu-btn--pri" onclick="reuDetailSave()"><i class="fas fa-check"></i> Salvar</button>` : ''}
             ${r.meetUrl ? `<a class="reu-x-meet" href="${_esc(r.meetUrl)}" target="_blank" rel="noopener" title="${_esc(r.meetUrl)}"><i class="fas fa-video"></i> Entrar no Meet</a>`
                         : (ed && _isOrg(r) ? `<button class="reu-x-meet reu-x-meet--empty" onclick="reuPopMeet(this)"><i class="fas fa-video"></i> Adicionar Meet</button>` : '')}
@@ -2107,8 +2653,9 @@ async function reuAnxFiles(files) {
                 anexo = { tipo: 'arquivo', nome: file.name, url: result.url, fileId: result.fileId || result.id || null, fileExt: ext };
             }
             anexo.por = me ? me.id : ''; anexo.em = Date.now();
+            if (!_getAt(path)) { _gc([anexo]); throw new Error('O item de destino não existe mais.'); }
             if (_open && path.indexOf('reunioes/' + _open.id) === 0) _sessUploads.push(anexo);
-            _write(path + '/anexos/' + aid, anexo);
+            if ((await _write(path + '/anexos/' + aid, anexo)) === false) throw new Error('Não foi salvo.');
             row.innerHTML = `<i class="fas fa-circle-check" style="color:#16a34a"></i><span>${_esc(file.name)}</span><small>anexado</small>`;
             ok++;
         } catch (e) {
@@ -2200,8 +2747,13 @@ function reuDeleteAnexo(path, aid) {
     if (!a) return;
     const go = () => {
         // No rascunho, o arquivo só é apagado de fato quando a reunião for salva
-        if (_open && path.indexOf('reunioes/' + _open.id) === 0) _pendDel.push(a); else _deleteStored(a);
-        _write(path + '/anexos/' + aid, null);
+        if (_open && path.indexOf('reunioes/' + _open.id) === 0) {
+            _pendDel.push(a); _write(path + '/anexos/' + aid, null);
+            // cópia antiga do mesmo anexo guardada na ocorrência
+            const ovp = 'reunioes/' + _open.id + '/excecoes/' + _open.date + '/ov';
+            if (path === 'reunioes/' + _open.id && ((_getAt(ovp) || {}).anexos || {})[aid]) _write(ovp + '/anexos/' + aid, null);
+        }
+        else if (_getAt(path)) { _agendaArquivo(a); _write(path + '/anexos/' + aid, null); }
     };
     if (typeof window._showConfirmDialog === 'function') {
         window._showConfirmDialog({ title: 'Remover anexo?', message: `"${_esc(a.nome)}" será removido${a.tipo === 'link' ? '' : ' e o arquivo apagado'}.`, confirmLabel: 'Remover', confirmClass: 'confirm-dlg-btn--danger', icon: 'fa-trash', onConfirm: go });
@@ -2211,7 +2763,12 @@ function reuDeleteAnexo(path, aid) {
 function _allAnexos(r, o) {
     const op = _occPath(r, _open ? _open.date : o.date);
     const out = [];
-    _anexosArr(_data[r.id]).forEach(a => out.push({ a, path: 'reunioes/' + r.id, where: 'Reunião' }));
+    const serie = _data[r.id] || {};
+    const soAqui = _isRecurring(serie) ? ((((serie.excecoes || {})[_open ? _open.date : o.date] || {}).ov || {}).anexos || {}) : {};
+    _anexosArr({ anexos: _anexosVisao(serie, { anexos: soAqui }) }).forEach(a => {
+        const daSerie = !!(serie.anexos || {})[a._id];
+        out.push({ a, path: daSerie ? 'reunioes/' + r.id : op + '/ov', where: daSerie || !_isRecurring(serie) ? 'Reunião' : 'Só esta ocorrência' });
+    });
     _sortedTopics(o.topicos).forEach((t, ti) => {
         const tp = op + '/topicos/' + t._id;
         _anexosArr(t).forEach(a => out.push({ a, path: tp, where: (ti + 1) + '. ' + (t.titulo || 'Tópico') }));
@@ -2296,7 +2853,7 @@ function _tabPauta(r, o, ed, topics) {
                     <button class="reu-blk-add-type reu-blk-add-plus" title="Adicionar nova linha de texto" onclick="reuAddBtn('${tp}','${t._id}')"><i class="fas fa-plus"></i></button>
                     <button class="reu-blk-add-type" title="Adicionar tarefa" onclick="reuItemAdd('${tp}','',null,'tarefa',true)"><i class="far fa-square-check"></i></button>
                     <button class="reu-blk-add-type" title="Adicionar texto" onclick="reuItemAdd('${tp}','',null,'texto',true)"><i class="fas fa-paragraph"></i></button>
-                    <textarea class="reu-autogrow" rows="1" data-fk="add-${t._id}" placeholder="Nova linha · Shift+Enter texto · Ctrl+Enter tarefa · Alt+Enter novo tópico · Enter quebra linha" oninput="reuAutogrow(this)" onkeydown="reuAddKey(event,this,'${tp}')"></textarea>
+                    <textarea class="reu-autogrow" rows="1" data-fk="add-${t._id}" placeholder="Nova linha · Shift+Enter texto · Ctrl+Enter tarefa · Alt+Enter novo tópico · Enter quebra linha" oninput="reuNovaInput(this,'${tp}')" onkeydown="reuAddKey(event,this,'${tp}')">${_esc(_novas[tp] || '')}</textarea>
                 </div>` : ''}
             </div>
             ${nAnx ? `<div class="reu-topic-anxs"><i class="fas fa-paperclip"></i>${_anexoChips(tp, t, ed)}</div>` : ''}
@@ -2480,6 +3037,8 @@ function reuBlkKey(e, inp, tp, bid) {
         setTimeout(() => { const el = document.querySelector(`#reuDrawer [data-fk="i-${bid}"]`); if (el) reuPopMarcadores(el, ip); }, 0);
         return;
     }
+    // texto selecionado: Shift+Delete é o "recortar" do sistema, não exclui a linha
+    if (e.key === 'Delete' && e.shiftKey && inp.selectionStart !== inp.selectionEnd) return;
     if (e.shiftKey && !e.ctrlKey && !e.altKey && ['ArrowUp', 'ArrowDown', 'ArrowRight', 'ArrowLeft', 'Delete', 'End'].includes(e.key)) {
         e.preventDefault();
         if (inp.value !== (it.texto || '')) reuItemSet(ip, 'texto', inp.value);
@@ -2489,7 +3048,7 @@ function reuBlkKey(e, inp, tp, bid) {
         else if (e.key === 'Delete') {
             const flat = _flatTree(_tree(itens)); const i = flat.findIndex(n => n.it._id === bid);
             const nb = (flat[i - 1] || flat[i + 1 + _descIds(itens, bid).length] || {}).it;
-            reuItemDelete(ip); if (nb) setTimeout(() => _focusBlock(nb._id, true), 60);
+            reuItemDelete(ip, true); if (nb) setTimeout(() => { if (!((_getAt(tp) || {}).itens || {})[bid]) _focusBlock(nb._id, true); }, 60);
         }
         else if (e.key === 'End') { reuItemSet(ip, 'tipo', isText ? 'tarefa' : 'texto'); _focusBlock(bid, true); }
         return;
@@ -2515,6 +3074,8 @@ function reuBlkKey(e, inp, tp, bid) {
         _bulNivel(inp, e.shiftKey ? -1 : 1);   // marcadores no texto (mover na árvore: Shift + ← / →)
     } else if (e.key === 'Backspace' && !inp.value && !_descIds(itens, bid).length) {
         e.preventDefault();
+        if (_itemExtras(it).length) { reuItemDelete(ip); return; }   // tem anexo, prazo…: confirma
+        if (!_guard(ip)) return;
         const flat = _flatTree(_tree(itens));
         const i = flat.findIndex(n => n.it._id === bid);
         const prev = i > 0 ? flat[i - 1].it._id : null;
@@ -2737,7 +3298,7 @@ function reuAddBtn(tp, tid) {
     const inp = document.querySelector(`#reuDrawer [data-fk="add-${tid}"]`);
     const v = inp && inp.value.trim() ? inp.value.replace(/\s+$/, '') : '';
     const tipo = 'texto';
-    if (v) { inp.value = ''; inp.style.height = ''; reuItemAdd(tp, v, null, tipo); }
+    if (v) { inp.value = ''; delete _novas[tp]; inp.style.height = ''; reuItemAdd(tp, v, null, tipo); }
     else reuItemAdd(tp, '', null, tipo, true);
 }
 function reuAddKey(e, inp, tp) {
@@ -2747,10 +3308,10 @@ function reuAddKey(e, inp, tp) {
     // Enter simples: quebra linha mantendo o marcador (linha só com marcador → remove o marcador)
     if (!e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); _bulNovaLinha(inp); return; }
     e.preventDefault();
-    if (e.altKey) { if (inp.value.trim()) { const v = inp.value; inp.value = ''; reuItemAdd(tp, v, null, 'texto'); } reuTopicAdd(); return; }
+    if (e.altKey) { if (inp.value.trim()) { const v = inp.value; inp.value = ''; delete _novas[tp]; reuItemAdd(tp, v, null, 'texto'); } reuTopicAdd(); return; }
     const v = inp.value.trim() ? inp.value.replace(/\s+$/, '') : '';   // mantém o recuo do marcador inicial
     if (!v) return;
-    inp.value = ''; inp.style.height = '';
+    inp.value = ''; delete _novas[tp]; inp.style.height = '';
     reuItemAdd(tp, v, null, (e.ctrlKey || e.metaKey) ? 'tarefa' : 'texto');
 }
 
@@ -2837,7 +3398,8 @@ function reuPopMenu(btn) {
     items.push({ label: 'Enviar no chat', icon: 'fa-comments', color: '#7c3aed', fn: 'reuShareChat()' });
     items.push({ label: 'Copiar resumo', icon: 'fa-copy', fn: 'reuCopyLink()' });
     if (ed && _isRecurring(r)) { items.push('-'); items.push({ label: 'Trazer pendências da anterior', icon: 'fa-arrow-turn-down', fn: 'reuCarryPending()' }); }
-    if (ed) { items.push('-'); items.push({ label: 'Excluir reunião', icon: 'fa-trash', danger: true, fn: `reuDelete('${_esc(r.id)}')` }); }
+    if (_isOrg(_occ(r, _open.date).r)) items.push({ label: 'Versões anteriores', icon: 'fa-clock-rotate-left', fn: 'reuVersoes()' });
+    if (_canDelete(r)) { items.push('-'); items.push({ label: 'Excluir reunião', icon: 'fa-trash', danger: true, fn: `reuDelete('${_esc(r.id)}')` }); }
     _openPop(btn, _menuHtml(items).replace(/onclick="/g, 'onclick="reuClosePop();'));
 }
 function reuPopLembrete(btn) {
@@ -2892,23 +3454,20 @@ async function reuSetStatus(k) {
     if (_isRecurring(r)) patch.cancelada = (k === 'cancelada') ? true : null;
     const path = _occPath(r, _open.date);
     // Com edições pendentes: põe o status no rascunho e salva tudo junto (fluxo normal do Salvar)
-    if (_dirty) { _write(path, patch, true); return reuDetailSave(); }
-    // espelha no instantâneo salvo, para o status não contar como "alteração não salva"
-    if (_openSnap) {
-        const segs = path.split('/').slice(2);
-        let o = _openSnap;
-        segs.forEach(sg => { if (!o[sg] || typeof o[sg] !== 'object') o[sg] = {}; o = o[sg]; });
-        Object.keys(patch).forEach(x => { if (patch[x] === null) delete o[x]; else o[x] = patch[x]; });
-    }
-    const sujo = _dirty;
+    if (_sujo()) { _write(path, patch, true); return reuDetailSave(); }
+    const id = r.id;
+    if (!(await _ready('Salvando status…')) || !_data[id]) return;
     _commit(path, patch, true);
-    if (!sujo) { _dirty = false; _openSnap = _clean(_data[_open.id]); }   // sem outras pendências: continua "Salvo"
-    _rerender();
     if (await _flush('Salvando status…')) _toast('Status salvo: ' + ((STATUS[k] || {}).label || k) + '.', 'success');
 }
 function reuSetField(k, v) {
     const r = (k === 'descricao' || k === 'meetUrl') ? _guardOrg() : _guard(); if (!r) return;
     _write('reunioes/' + r.id, { [k]: v, atualizadoEm: Date.now() }, true);
+}
+// Excluir: organizador, co-organizador, admin ou quem tem "Gerenciar reuniões = Total"
+function _canDelete(r) {
+    if (!_me() || !r) return false;
+    return _isOrg(r) || _isAdmin() || (typeof window.userCanManageReu === 'function' && window.userCanManageReu() === 'total');
 }
 function _guardOrg() {
     const r = _cur();
@@ -3019,9 +3578,10 @@ function reuTopicDelete(path) {
         anx.forEach(a => _pendDel.push(a));
         _write(path, null);
     };
-    const hasContent = t && (t.texto || Object.keys(t.itens || {}).length);
+    const hasContent = t && (t.texto || Object.keys(t.itens || {}).length || _itemExtras(t).length || (t.resp || []).length
+        || !/^(Tópico \d+)?$/.test(String(t.titulo || '').trim()));
     if (hasContent && typeof window._showConfirmDialog === 'function') {
-        window._showConfirmDialog({ title: 'Excluir tópico?', message: 'O texto, os itens, subitens e anexos deste tópico serão removidos.', confirmLabel: 'Excluir', confirmClass: 'confirm-dlg-btn--danger', icon: 'fa-trash', onConfirm: go });
+        window._showConfirmDialog({ title: 'Excluir tópico?', message: 'O texto, os itens, subitens, anexos e vínculos deste tópico serão removidos.', confirmLabel: 'Excluir', confirmClass: 'confirm-dlg-btn--danger', icon: 'fa-trash', onConfirm: go });
     } else go();
 }
 function reuItemAdd(topicPath, texto, pai, tipo, focus) {
@@ -3058,7 +3618,17 @@ function _syncParentCheck(path) {
         pid = itens[pid].pai;
     }
 }
-function reuItemDelete(path) {
+// O que um item tem além do texto
+function _itemExtras(it) {
+    const out = [], n = _anexosArr(it).length;
+    if (n) out.push(n + ' anexo(s)');
+    if ((it.vinculos || []).length) out.push(it.vinculos.length + ' vínculo(s)');
+    if (it.prazo) out.push('prazo');
+    if (_resps(it).length) out.push('responsável');
+    if ((it.marcadores || []).length) out.push('marcador(es)');
+    return out;
+}
+function reuItemDelete(path, porTecla) {
     if (!_guard(path)) return;
     const parts = path.split('/'); const bid = parts.pop(); parts.pop(); const tp = parts.join('/');
     const itens = (_getAt(tp) || {}).itens || {};
@@ -3070,14 +3640,154 @@ function reuItemDelete(path) {
         const patch = {}; ids.forEach(id => { patch[id] = null; });
         _write(tp + '/itens', patch, true);
     };
-    if ((ids.length > 1 || anx.length) && typeof window._showConfirmDialog === 'function') {
-        window._showConfirmDialog({ title: 'Excluir item?', message: (ids.length > 1 ? `Este item tem ${ids.length - 1} subitem(ns), que também serão excluídos.` : '') + (anx.length ? ` ${anx.length} anexo(s) serão removidos.` : ''),
+    const extras = itens[bid] ? _itemExtras(itens[bid]) : [];
+    const texto = porTecla && itens[bid] ? String(itens[bid].texto || '').trim() : '';   // atalho: confirma também se há texto
+    if ((ids.length > 1 || anx.length || extras.length || texto) && typeof window._showConfirmDialog === 'function') {
+        window._showConfirmDialog({ title: 'Excluir item?', message: (ids.length > 1 ? `Este item tem ${ids.length - 1} subitem(ns), que também serão excluídos.` : '') + (extras.length ? ` Também serão removidos: ${extras.join(', ')}.` : '') + (texto ? ` “${_esc(texto.slice(0, 120))}”` : ''),
             confirmLabel: 'Excluir', confirmClass: 'confirm-dlg-btn--danger', icon: 'fa-trash', onConfirm: go });
     } else go();
 }
+// ---------------------------------------------------------------------------
+// Lixeira e versões anteriores
+// ---------------------------------------------------------------------------
+const LIXEIRA_DIAS = 30, VERSOES_DIAS = 90, _DIA = 86400000;
+let _offset = null;          // diferença do relógio deste computador para o do servidor
+function _agora() { return Date.now() + (_offset || 0); }
+function _startRelogio() {
+    if (_offset !== null || !window.firebaseOnValue) return;
+    try { window.firebaseOnValue(_ref('.info/serverTimeOffset'), s => { const v = s && s.val(); if (typeof v === 'number') _offset = v; }); } catch (_) {}
+}
+function _modalTopo(id, titulo, icone, corpo) {
+    let el = document.getElementById(id);
+    if (!el) {
+        el = document.createElement('div');
+        el.id = id; el.className = 'reu-overlay reu-overlay--top';
+        document.body.appendChild(el);
+    }
+    el.style.zIndex = '10250';
+    el.innerHTML = `<div class="reu-modal" style="max-width:680px">
+        <div class="reu-modal-head"><h3><i class="fas ${icone}"></i> ${titulo}</h3><span style="flex:1"></span><button class="reu-icon-btn" title="Fechar" onclick="document.getElementById('${id}').classList.remove('open')"><i class="fas fa-times"></i></button></div>
+        <div class="reu-modal-body" style="max-height:65vh;overflow:auto">${corpo}</div></div>`;
+    el.classList.add('open');
+}
+const _LINHA = 'display:flex;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid rgba(148,163,184,.25)';
+let _lixo = [];
+function reuLixeira() {
+    _lixo = [];
+    Object.keys(_server).forEach(id => {
+        const r = _server[id];
+        if (!r || !_visible(r) || !_canDelete(r)) return;
+        const p = 'reunioes/' + id;
+        if (r.deleted) {
+            const d = r.deleted;
+            _lixo.push({ id, titulo: r.titulo, sub: _isRecurring(r) ? 'Série desde ' + _fmtDate(r.data) : _fmtDate(r.data), em: d.em, por: d.porNome, map: { [p + '/deleted']: null } });
+            return;
+        }
+        Object.keys(r.excecoes || {}).forEach(k => {
+            const e = r.excecoes[k];
+            if (!e || !e.excluida || !e.excluidaEm) return;
+            const b = p + '/excecoes/' + k + '/';
+            _lixo.push({ id, titulo: r.titulo, sub: 'Ocorrência de ' + _fmtDate(k), em: e.excluidaEm, por: e.excluidaPor, ocorrencia: true, map: { [b + 'excluida']: null, [b + 'excluidaEm']: null, [b + 'excluidaPor']: null } });
+        });
+    });
+    _lixo.sort((a, b) => (b.em || 0) - (a.em || 0));
+    _modalTopo('reuLixModal', 'Lixeira de reuniões', 'fa-trash-can', `<p style="margin:0 0 8px;opacity:.75;font-size:13px">Reuniões excluídas são apagadas de vez após ${LIXEIRA_DIAS} dias. Ocorrências de uma série ficam enquanto a série existir.</p>`
+        + (_lixo.map((x, i) => `<div style="${_LINHA}"><div style="flex:1;min-width:0"><b>${_esc(x.titulo || 'Reunião')}</b><br><small style="opacity:.75">${_esc(x.sub)} · excluída por ${_esc(x.por || '—')} em ${x.em ? new Date(x.em).toLocaleString('pt-BR') : '—'}${x.ocorrencia ? '' : ' · restam ' + Math.max(0, Math.ceil(((x.em || 0) + LIXEIRA_DIAS * _DIA - _agora()) / _DIA)) + ' dia(s)'}</small></div>
+            <button class="reu-btn reu-btn--pri" onclick="reuLixeiraRestaurar(${i})"><i class="fas fa-rotate-left"></i> Restaurar</button></div>`).join('') || '<div class="reu-side-empty">A lixeira está vazia.</div>'));
+}
+async function reuLixeiraRestaurar(i) {
+    const x = _lixo[i];
+    if (!x || !(await _ready('Restaurando…'))) return;
+    if (!_server[x.id]) { _toast('Esta reunião já foi apagada definitivamente.', 'error'); reuLixeira(); return; }
+    if (await _send(x.map, 'Restaurando…')) { _toast('Restaurado.', 'success'); reuLixeira(); }
+}
+
+// Versões: cada gravação guarda como desfazê-la; aplicando da mais nova para a mais antiga
+// obtém-se a reunião como estava antes de cada alteração.
+let _vers = [];
+function _setIn(o, ks, v) {
+    for (let i = 0; i < ks.length - 1; i++) { if (!_isObj(o[ks[i]])) o[ks[i]] = {}; o = o[ks[i]]; }
+    if (_vazio(v)) delete o[ks[ks.length - 1]]; else o[ks[ks.length - 1]] = _clean(v);
+}
+function _recorte(r, key) {
+    const o = _occ(r, key);
+    return { titulo: o.r.titulo || '', descricao: o.r.descricao || '', topicos: o.topicos || {}, presenca: o.presenca || {}, vinculos: o.r.vinculos || [], anexos: o.r.anexos || {} };
+}
+async function reuVersoes() {
+    const r = _cur();
+    if (!r || !_isOrg(_occ(r, _open.date).r)) { _toast('Só o organizador e co-organizadores veem as versões.', 'error'); return; }
+    if (_sujo()) { _toast('Salve ou descarte as alterações antes de ver as versões.', 'error'); return; }
+    const id = _open.id, key = _open.date;
+    let todas;
+    const unlock = _lockScreen('Carregando versões…');
+    try { const s = await _withTimeout(window.firebaseGet(_ref('reunioesVersoes/' + id)), 15000); todas = (s && s.val()) || {}; }
+    catch (e) { console.warn('[reunioes]', e); _toast('Não foi possível carregar as versões.', 'error'); return; }
+    finally { await unlock(0); }
+    if (!_open || _open.id !== id || _open.date !== key) return;
+    const est = _clean(_openRaw);
+    let ant = _clean(_recorte(est, key));
+    _vers = [];
+    Object.keys(todas).map(k => Object.assign({ _id: k }, todas[k])).sort((a, b) => (b.em || 0) - (a.em || 0) || (b._id < a._id ? -1 : 1)).forEach(v => {
+        try { JSON.parse(v.inv || '[]').forEach(([p, val]) => _setIn(est, p.split('/'), val)); } catch (_) { return; }
+        const rec = _recorte(est, key);
+        if (_eq(rec, ant)) return;      // alteração de outra data/campo: não muda esta ocorrência
+        const mud = Object.keys(rec).filter(k => !_eq(rec[k], ant[k])).map(k => k === 'topicos' ? 'pauta' : (_FIELD_LABEL[k] || k));
+        _vers.push({ em: v.em, por: v.porNome, mud, rec: _clean(rec) });
+        ant = _clean(rec);
+    });
+    const previa = rec => `<div style="padding:8px 4px 4px;font-size:13px"><b>${_esc(rec.titulo)}</b>${rec.descricao ? `<p style="margin:4px 0;white-space:pre-wrap">${_esc(rec.descricao)}</p>` : ''}`
+        + (_sortedTopics(rec.topicos).map((t, i) => `<div style="margin-top:8px"><b>${i + 1}. ${_esc(t.titulo || 'Tópico')}</b>${t.texto ? `<div style="white-space:pre-wrap">${_esc(t.texto)}</div>` : ''}`
+            + _flatTree(_tree(t.itens)).map(n => `<div style="padding-left:${14 + n.depth * 16}px;white-space:pre-wrap">${_isTask(n.it) ? (n.it.checked ? '☑' : '☐') : '–'} ${_esc(n.it.texto || '')}</div>`).join('') + '</div>').join('') || '<div style="opacity:.7;margin-top:6px">Sem pauta.</div>')
+        + `<div style="opacity:.7;margin-top:8px">${Object.keys(rec.anexos).length} anexo(s) da reunião · ${rec.vinculos.length} vínculo(s)</div></div>`;
+    _modalTopo('reuVersModal', 'Versões anteriores · ' + _fmtDate(key), 'fa-clock-rotate-left', `<p style="margin:0 0 8px;opacity:.75;font-size:13px">Cada linha mostra como a reunião estava antes da alteração. Restaurar coloca o conteúdo no rascunho; nada é gravado até clicar em Salvar. Guardadas por ${VERSOES_DIAS} dias.</p>`
+        + (_vers.map((v, i) => `<details style="border-bottom:1px solid rgba(148,163,184,.25);padding:8px 0"><summary style="cursor:pointer">Antes de <b>${_esc(v.por || '—')}</b> alterar em ${v.em ? new Date(v.em).toLocaleString('pt-BR') : '—'} <small style="opacity:.75">· ${_esc(v.mud.join(', '))}</small></summary>
+            ${previa(v.rec)}<button class="reu-btn reu-btn--pri" onclick="reuVersaoRestaurar(${i})"><i class="fas fa-rotate-left"></i> Restaurar no rascunho</button></details>`).join('') || '<div class="reu-side-empty">Nenhuma versão anterior desta ocorrência.</div>'));
+}
+function reuVersaoRestaurar(i) {
+    const v = _vers[i], r = _cur();
+    if (!v || !r || _sujo()) return;
+    const base = 'reunioes/' + r.id, op = _occPath(r, _open.date), at = _recorte(r, _open.date), patch = {};
+    ['titulo', 'descricao', 'vinculos'].forEach(k => { if (!_eq(v.rec[k], at[k])) patch[k] = _vazio(v.rec[k]) ? null : _clean(v.rec[k]); });
+    if (Object.keys(patch).length) _write(base, patch, true);
+    ['topicos', 'presenca'].forEach(k => { if (!_eq(v.rec[k], at[k])) _write(op + '/' + k, _vazio(v.rec[k]) ? null : _clean(v.rec[k])); });
+    Object.keys(v.rec.anexos).forEach(a => { if (!at.anexos[a]) _write(base + '/anexos/' + a, _clean(v.rec.anexos[a])); });   // anexos: só devolve os que faltam
+    document.getElementById('reuVersModal').classList.remove('open');
+    _tab = 'pauta'; _rerender();
+    _toast('Versão carregada no rascunho. Confira e clique em Salvar.', 'success');
+}
+
+// Limpeza do que passou do prazo (no máximo uma vez por dia neste navegador; hora do servidor)
+async function _limpeza() {
+    if (!_serverOk || _offset === null || !_me() || _saving) return;
+    const CH = 'reu_limpeza_dia';
+    try { if (localStorage.getItem(CH) === _today()) return; localStorage.setItem(CH, _today()); } catch (_) { return; }
+    try {
+        await _withTimeout(window.firebaseGet(_ref('reunioesPing')), 10000);
+        const agora = _agora(), map = {};
+        Object.keys(_server).forEach(id => {
+            const r = _server[id], em = r && r.deleted && Number(r.deleted.em);
+            if (!em || agora - em < LIXEIRA_DIAS * _DIA || !(_isAdmin() || _isOrg(r))) return;
+            map['reunioes/' + id] = null; map['reunioesVersoes/' + id] = null;
+            (function walk(o) {
+                if (!o || typeof o !== 'object') return;
+                if (o.blobId || o.fileId) map['reunioesArquivos/' + _uid('f')] = { blobId: o.blobId || null, fileId: o.fileId || null, em: { '.sv': 'timestamp' } };
+                Object.keys(o).forEach(k => walk(o[k]));
+            })(r);
+        });
+        const s = await _withTimeout(window.firebaseGet(_ref('reunioesArquivos')), 15000), fila = (s && s.val()) || {}, velhos = [];
+        Object.keys(fila).forEach(k => { if (fila[k] && Number(fila[k].em) && agora - fila[k].em > VERSOES_DIAS * _DIA) { velhos.push(fila[k]); map['reunioesArquivos/' + k] = null; } });
+        if (_isAdmin()) {
+            const sv = await _withTimeout(window.firebaseGet(_ref('reunioesVersoes')), 30000), vs = (sv && sv.val()) || {};
+            Object.keys(vs).forEach(id => { if (map['reunioesVersoes/' + id] === null) return;
+                Object.keys(vs[id] || {}).forEach(k => { if (Number(vs[id][k].em) && agora - vs[id][k].em > VERSOES_DIAS * _DIA) map['reunioesVersoes/' + id + '/' + k] = null; }); });
+        }
+        if (Object.keys(map).length) await window.firebaseUpdate(_ref(''), map);
+        _gc(velhos);
+    } catch (e) { console.warn('[reunioes] limpeza:', e); }
+}
 function reuRemoveLink(i) {
     const r = _guard(); if (!r) return;
-    const v = (r.vinculos || []).slice(); v.splice(i, 1);
+    const v = (_occ(r, _open.date).r.vinculos || []).slice(); v.splice(i, 1);
     _write('reunioes/' + r.id + '/vinculos', v);
 }
 function reuDuplicate(id) {
@@ -3177,7 +3887,7 @@ function _cardTitle(area, c) {
 function reuRenderLinkList() {
     const a = _area(_linkArea);
     const q = (document.getElementById('reuLinkSearch').value || '').toLowerCase().trim();
-    const current = (_linkTarget === 'form' ? (_form && _form.vinculos) : _linkTarget.indexOf('reunioes/') === 0 ? (_getAt(_linkTarget) || {}).vinculos : (_cur() && _cur().vinculos)) || [];
+    const current = (_linkTarget === 'form' ? (_form && _form.vinculos) : _linkTarget.indexOf('reunioes/') === 0 ? (_getAt(_linkTarget) || {}).vinculos : (_cur() && _occ(_cur(), _open.date).r.vinculos)) || [];
     let items = a.get().filter(c => c && !c.deleted);
     items = items.map(c => ({ c, t: _cardTitle(a.key, c) }));
     if (q) items = items.filter(x => x.t.toLowerCase().includes(q) || String(x.c.id).includes(q) || String(x.c.numero || '').includes(q));
@@ -3209,7 +3919,7 @@ async function reuPickLink(area, id) {
         return;
     }
     const r = _guard(); if (!r) return;
-    const v = (r.vinculos || []).slice();
+    const v = (_occ(r, _open.date).r.vinculos || []).slice();
     if (v.some(x => x.area === area && String(x.id) === String(id))) { reuCloseLinkPicker(); return; }
     v.push(entry);
     reuCloseLinkPicker();
@@ -3404,7 +4114,7 @@ function _ataHtml(r, date) {
             ${anxList(t) ? `<div class="tanx">${anxList(t)}</div>` : ''}
         </section>`;
     }).join('') || '<p class="empty">Nenhum tópico registrado para esta reunião.</p>';
-    const anxGeral = _anexosArr(_data[r.id]);
+    const anxGeral = _anexosArr(r);
     const presLbl = { p: 'Presente', a: 'Ausente', j: 'Justificado' };
     const people = _partOrdem(r).map(id => { const pr = (o.presenca || {})[id]; return `<span class="pp ${pr ? 'pr-' + pr : ''}"><span class="av">${_esc(_initials(_userName(id)))}</span>${_esc(_userName(id))}${pr ? `<em>${presLbl[pr]}</em>` : ''}</span>`; }).join('') || '<span class="muted">—</span>';
     const links = (r.vinculos || []).map(v => { const a = _area(v.area); return `<span class="lk" style="--c:${a.color}"><b>${_esc(a.label)}</b> ${_esc(v.titulo || '#' + v.id)}</span>`; }).join('');
@@ -3577,6 +4287,7 @@ Object.assign(window, {
     reuSetView, reuNav, reuGoDay, reuDayClick, reuSlotClick,
     reuOpenForm, reuCloseForm, reuSaveForm, reuDelete, reuF, reuFRec, reuFToggleWd, reuFormToggleUser, reuFormRemoveLink, reuRerenderForm, reuMeetHint,
     reuOpen, reuCloseDetail, reuSetStatus, reuTopicAdd, reuTopicSet, reuTopicDelete, reuItemAdd, reuItemSet, reuItemDelete, reuRemoveLink,
+    reuLixeira, reuLixeiraRestaurar, reuVersoes, reuVersaoRestaurar, reuNovaInput, reuAskDiscard, reuAskCloseForm, reuTemRascunho: () => _sujo() || _formSujo(),
     reuTab, reuPopStatus, reuPopMenu, reuPopLembrete, reuPopMeet, reuSaveMeetPop, reuPopResp, reuPopPickLote, reuPopParticipants, reuPopActWho, reuActFilter,
     reuClosePop, reuAutogrow, reuBulBlur, reuBulEdit, reuAddBtn, reuAtaClose, reuTreeAll, reuPopPrazo, reuPrazoNav, reuPrazoSet, reuDescAdd, reuDescBlur, reuAddKey, reuSetField, reuSetPresenca, reuPopOrganizador, reuTransferOrg, reuToggleCoOrg, reuToggleParticipant, reuDuplicate, reuCarryPending,
     reuPopSearch, reuPopPick, reuFormPopUsers, reuFormPartsAll, reuFormPartsClear, reuMiniNav, reuMiniPick,

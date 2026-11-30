@@ -798,7 +798,7 @@ function _normalizeUser(u) {
 
         try {
             const result = await window.purgeOrphanImgBlobs([
-                audits, activities, maintenances, documents, rncItems
+                audits, activities, maintenances, documents, rncItems, window.ocorrencias || []
             ]);
 
             const { total, orphans } = result;

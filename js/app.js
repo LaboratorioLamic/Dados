@@ -853,10 +853,12 @@
     limparGuardados();
     if (S.me) desenharSino();
   }
+  // módulo com trabalho não salvo (ex.: rascunho de reunião na Auditoria) não é fechado em segundo plano
+  const temRascunho = (g) => { try { return !!g.el.querySelector('iframe').contentWindow.reuTemRascunho?.(); } catch { return false; } };
   function limparGuardados() {
     const agora = Date.now();
-    [...guardados].filter(([, g]) => g.el.hidden && agora - g.usado > VIEW_TTL).forEach(([u, g]) => { g.el.remove(); guardados.delete(u); });
-    const ocultos = [...guardados].filter(([, g]) => g.el.hidden).sort((x, y) => x[1].usado - y[1].usado);
+    [...guardados].filter(([, g]) => g.el.hidden && agora - g.usado > VIEW_TTL && !temRascunho(g)).forEach(([u, g]) => { g.el.remove(); guardados.delete(u); });
+    const ocultos = [...guardados].filter(([, g]) => g.el.hidden && !temRascunho(g)).sort((x, y) => x[1].usado - y[1].usado);
     while (ocultos.length > VIEW_MAX) { const [u, g] = ocultos.shift(); g.el.remove(); guardados.delete(u); }
   }
   setInterval(limparGuardados, 5 * 60 * 1000);
@@ -2728,14 +2730,15 @@
       ['modulos', 'Módulos e links', 'modulos.gerenciar'],
       ['feriados', 'Feriados', 'feriados.gerenciar'],
       ['auditoria', 'Auditoria', 'auditoria.ver'],
-    ].filter((a) => pode(a[2]));
+      ['backups', 'Backups', null],   // só o grupo Administradores (as regras do banco exigem)
+    ].filter((a) => a[2] ? pode(a[2]) : S.me.grupo === 'admin');
     const atual = abas.find((a) => a[0] === sub) ? sub : abas[0][0];
     pg.innerHTML = `<div class="eyebrow">Gestão</div><h1 class="titulo">Administração</h1>
       <div class="abas">${abas.map((a) => `<button class="${a[0] === atual ? 'on' : ''}" data-a="${a[0]}">${a[1]}</button>`).join('')}</div>
       <div id="adm"></div>`;
     $$('.abas button').forEach((b) => b.onclick = () => location.hash = `admin/${b.dataset.a}`);
     const el = $('#adm');
-    await ({ usuarios: admUsuarios, grupos: admGrupos, modulos: admModulos, feriados: admFeriados, auditoria: admAuditoria })[atual](el);
+    await ({ usuarios: admUsuarios, grupos: admGrupos, modulos: admModulos, feriados: admFeriados, auditoria: admAuditoria, backups: admBackups })[atual](el);
   }
 
   const optGrupos = (sel) => S.grupos.map((g) => `<option value="${esc(g.id)}" ${g.id === sel ? 'selected' : ''}>${esc(g.nome)}</option>`).join('');
@@ -3955,6 +3958,10 @@
       ${log.map((l) => `<tr><td>${dataBR(l.em)}</td><td>${esc(users?.[l.por]?.nome || l.por || '—')}</td><td><code>${esc(l.acao)}</code></td><td><small>${esc(l.alvo)}</small></td></tr>`).join('')
         || '<tr><td colspan="4" class="vazio">Sem registros.</td></tr>'}</tbody></table></div></div>`;
   }
+
+  // ---------- backups (js/backup.js) ----------
+  const fecharModulosOcultos = () => [...guardados].filter(([, g]) => g.el.hidden).forEach(([u, g]) => { g.el.remove(); guardados.delete(u); });
+  const admBackups = (el) => window.LamicBackup.tela(el, { S, cfg, $, $$, esc, ler, auditar, toast, traduz, dataBR, fecharModulosOcultos });
 
   // ---------- PWA ----------
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('service-worker.js').catch(() => {});

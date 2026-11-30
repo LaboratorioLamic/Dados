@@ -7,3 +7,5 @@ respiroLamic_backup_*.json
 # backup do Controle de Temperatura antigo (dados de leitura e hash de senha): não publicar
 temperatura.json
 temperatura-original-completo.json
+
+backup_lamic_*.json

@@ -462,8 +462,9 @@ window.purgeOrphanImgBlobs = async function(collections) {
   });
 
   // Coleta blobIds de imagens anexadas a mensagens do batepapo (/messages).
-  // Sem isso, imagens do chat seriam tratadas como órfãs e apagadas.
-  try {
+  // Sem isso, imagens do chat seriam tratadas como órfãs e apagadas. Se esta leitura (ou a
+  // das reuniões) falhar, o erro interrompe a limpeza: nada é apagado sem a lista completa.
+  {
     const msgSnap  = await dbGet(dbRef(db, 'messages'));
     const threads  = msgSnap.exists() ? (msgSnap.val() || {}) : {};
     Object.keys(threads).forEach(tid => {
@@ -474,11 +475,11 @@ window.purgeOrphanImgBlobs = async function(collections) {
         });
       });
     });
-  } catch (_) {}
+  }
 
   // Coleta blobIds de imagens anexadas a reuniões (/reunioes — reunião, tópicos e
   // blocos, inclusive dentro de exceções de séries recorrentes). Varredura profunda.
-  try {
+  {
     const reuSnap = await dbGet(dbRef(db, 'reunioes'));
     const walk = (o, depth) => {
       if (!o || typeof o !== 'object' || depth > 12) return;
@@ -486,9 +487,17 @@ window.purgeOrphanImgBlobs = async function(collections) {
       Object.keys(o).forEach(k => walk(o[k], depth + 1));
     };
     if (reuSnap.exists()) walk(reuSnap.val(), 0);
-  } catch (_) {}
+    // Versões anteriores (JSON em texto) e fila de arquivos das reuniões: ainda podem ser restaurados
+    const verSnap = await dbGet(dbRef(db, 'reunioesVersoes'));
+    const txt = verSnap.exists() ? JSON.stringify(Object.values(verSnap.val()).map(v => Object.values(v || {}).map(x => JSON.parse((x && x.inv) || '[]')))) : '';
+    for (const m of txt.matchAll(/"blobId":"([^"]+)"/g)) referenced.add(m[1]);
+    const filaSnap = await dbGet(dbRef(db, 'reunioesArquivos'));
+    if (filaSnap.exists()) walk(filaSnap.val(), 0);
+  }
 
-  const orphans = storedIds.filter(id => !referenced.has(id));
+  // Imagem recente pode estar num rascunho ainda não salvo por alguém: espera 48 h
+  const recente = id => Date.now() - ((blobs[id] && blobs[id].ts) || 0) < 48 * 60 * 60 * 1000;
+  const orphans = storedIds.filter(id => !referenced.has(id) && !recente(id));
 
   await Promise.all(
     orphans.map(id => {

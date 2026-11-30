@@ -1082,3 +1082,30 @@ html:has(#viewer), html:has(#viewer) body { overflow: hidden; }
 .icp-grade button:hover { background: #fff; border-color: var(--turq); color: var(--turq); transform: scale(1.06); }
 .icp-grade button.on { background: var(--navy); color: #fff; }
 .icp-nada { grid-column: 1 / -1; text-align: center; color: var(--txt-2); font-size: 13px; margin: 16px 0; }
+
+
+/* Administração › Backups */
+.bk-topo h2 { font-size: 18px; }
+.bk-topo p { font-size: 13px; color: var(--txt-2); }
+.bk-topo > span { display: flex; gap: 8px; flex-wrap: wrap; }
+#bk-st { min-height: 1.5em; margin: 8px 0; font-size: 13px; color: var(--txt-2); }
+.bk-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); gap: 12px; }
+.bk-card { display: grid; grid-template-columns: auto 1fr; gap: 10px 12px; align-items: start; align-content: space-between; border: 1px solid var(--borda); border-radius: 16px; padding: 14px; background: var(--creme-2); }
+.bk-card b { font-size: 14.5px; color: var(--navy); }
+.bk-card small { display: block; font-size: 12px; color: var(--txt-2); }
+.bk-bts { grid-column: 1 / -1; display: flex; gap: 8px; flex-wrap: wrap; }
+.conf-box.bk-conf { max-width: 480px; max-height: 92vh; overflow: auto; }
+.bk-conf > p b { overflow-wrap: anywhere; }
+.bk-mods { margin-top: 14px; max-height: 190px; overflow: auto; border: 1px solid var(--borda); border-radius: 14px; text-align: left; background: #fff; }
+.bk-mods label { display: flex; align-items: center; gap: 9px; padding: 9px 12px; font-size: 13.5px; cursor: pointer; }
+.bk-mods label + label { border-top: 1px solid var(--borda); }
+.bk-mods span { flex: 1; }
+.bk-mods i { color: var(--azul); width: 18px; text-align: center; }
+.bk-mods small { color: var(--txt-2); }
+.bk-mods small.bk-vazio { color: var(--erro); font-weight: 600; }
+.conf-box .bk-dica { font-size: 12.5px; margin-top: 10px; }
+.bk-sim { display: block; margin-top: 14px; font-size: 13.5px; color: var(--txt-2); }
+.bk-sim b { color: var(--erro); }
+.bk-sim input { display: block; width: 160px; margin: 8px auto 0; padding: 11px; border: 2px solid var(--borda); border-radius: 14px; text-align: center; font-weight: 700; font-size: 18px; letter-spacing: .25em; outline: none; }
+.bk-sim input:focus { border-color: var(--erro); box-shadow: 0 0 0 4px rgba(200, 55, 45, .12); }
+.conf-box .bk-mst { font-size: 13px; margin-top: 10px; min-height: 1.4em; }
