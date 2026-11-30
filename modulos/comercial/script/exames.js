@@ -23,6 +23,7 @@ const iconesExame = e =>
   (e.origem !== 'apoio' ? '' : negociadoExame(e) ? ' <i class="fa-solid fa-handshake flag" style="color:var(--green)" title="Apoio com negociação"></i>'
     : ' <i class="fa-solid fa-handshake-slash flag" style="color:var(--red)" title="Apoio sem valor negociado"></i>') +
   (valorDesatualizado(e.id) ? ' <i class="fa-solid fa-clock-rotate-left flag" style="color:var(--red)" title="Valor não atualizado no sistema"></i>' : '') +
+  (temAgendado(e.id) ? ` <i class="fa-solid fa-calendar-day flag" style="color:#3b82f6" title="${esc(agendadosFuturos().filter(a => a.k === e.id).map(a => `${a.alvoNome}: ${a.para != null ? fmt(a.para) : 'retirar'} em ${dataBR(a.vig)}`).join(' · '))}"></i>` : '') +
   (e.foraDoSistema ? ' <i class="fa-solid fa-plug-circle-xmark flag" style="color:var(--text-muted)" title="Fora do sistema"></i>' : '') +
   (emRascExame(e.id) ? ' <i class="fa-solid fa-pen-to-square flag" style="color:var(--cyan)" title="Preço no seu rascunho, ainda não enviado"></i>' : '');
 

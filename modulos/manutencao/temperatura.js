@@ -37,7 +37,7 @@ const tempState = {
 };
 let _tChart = null;
 let _tChartVez = 0;   // só a chamada mais recente desenha (render e seleção podem chegar juntas)
-let _tempModal = null;   // { data, turno, equipIds }
+let _tempModal = null;   // { uid, data, turno, equipId, edicao, rasc: {chave: nós}, chave, mes, carregado, salvando }
 
 // ── banco: caminhos completos a partir da raiz do applamic ──────
 function dbListenT(path, cb) {
@@ -46,7 +46,23 @@ function dbListenT(path, cb) {
   return () => r.off('value');
 }
 async function dbGetT(path) { try { return (await rootDb.ref(path).once('value')).val(); } catch (e) { console.warn('[temperatura]', path, e && e.code); return null; } }
-async function dbUpdateT(up) { try { await rootDb.ref().update(up); return true; } catch (e) { console.error('[temperatura] gravar:', e); return false; } }
+// Leitura que decide gravação/exclusão/exportação: erro ou demora lança exceção (nunca vira "vazio")
+async function dbLerT(path, ms = 30000) {
+  let t;
+  try {
+    return (await Promise.race([rootDb.ref(path).once('value'),
+      new Promise((_, erro) => { t = setTimeout(() => erro(new Error('tempo esgotado')), ms); })])).val();
+  } catch (e) { console.warn('[temperatura]', path, e && (e.code || e.message)); throw e; } finally { clearTimeout(t); }
+}
+const _T_ERRO_LER = 'Não foi possível ler os dados do banco. Nada foi alterado; verifique a conexão e tente de novo.';
+let _tGravando = 0;   // gravações ainda não confirmadas pelo servidor
+async function dbUpdateT(up) {
+  _tGravando++;
+  const t = setTimeout(() => _tToast('Sem confirmação do servidor: ainda NÃO salvo. Mantenha esta aba aberta até a conexão voltar.', 'error'), 8000);
+  try { await rootDb.ref().update(up); return true; } catch (e) { console.error('[temperatura] gravar:', e); return false; }
+  finally { clearTimeout(t); _tGravando--; }
+}
+window.addEventListener('beforeunload', e => { if (_tGravando || _tTemRascunho()) { e.preventDefault(); e.returnValue = ''; } });
 
 // ── permissões (grupos do portal) ───────────────────────────────
 const _T_PERM = { visualizar: 'ver', lancarLeituras: 'lancar', exportarLeituras: 'exportar', importarLeituras: 'importar', configurarTemperatura: 'configurar' };
@@ -429,9 +445,11 @@ function tempAbrirRegistro(iso, turno, equipId, edicao) {
   document.querySelectorAll('#tab-temperatura .temp-pop.open').forEach(p => p.classList.remove('open'));
   const ag = _tAgora();
   const data = iso || _tIso(ag.getFullYear(), ag.getMonth(), ag.getDate());
-  _tempModal = { data, turno: turno || (ag.getHours() < TEMP_CORTE.manha ? 'manha' : 'tarde'), equipId: equipId || null, edicao: !!edicao };
+  if (_tempModal?.salvando) { _tToast('Aguarde: gravação em andamento.', 'info'); return; }
+  _tempModal = { uid: tempState.unidadeId, rasc: {}, chave: '', mes: {}, carregado: false, salvando: false, data, turno: turno || (ag.getHours() < TEMP_CORTE.manha ? 'manha' : 'tarde'), equipId: equipId || null, edicao: !!edicao };
   let ov = document.getElementById('temp-ov');
-  if (!ov) { ov = document.createElement('div'); ov.id = 'temp-ov'; ov.className = 'temp-ov'; ov.onclick = (e) => { if (e.target === ov) tempFecharRegistro(); }; document.body.appendChild(ov); }
+  if (!ov) { ov = document.createElement('div'); ov.id = 'temp-ov'; ov.className = 'temp-ov'; document.body.appendChild(ov); }
+  ov.onclick = (e) => { if (e.target === ov) tempFecharRegistro(); };
   const nome = currentSession?.nomeCompleto || _tLogin();
   ov.innerHTML = `<div class="temp-modal" role="dialog" aria-modal="true">
     <div class="temp-mh"><h3><i class="fas fa-plus temp-ic-cy"></i> Registrar leituras — ${_tEsc(_tNomeUnidade(tempState.unidadeId))}</h3><button class="temp-x" onclick="tempFecharRegistro()">&times;</button>
@@ -472,6 +490,7 @@ function tempCalMes(d) {
   _tCalVis = { a, m }; _tCalRender();
 }
 function tempCalEscolher(iso) {
+  if (_tempModal?.salvando) return;
   document.getElementById('temp-m-data').value = iso;
   const b = document.querySelector('#temp-m-dbtn span'); if (b) b.textContent = _tBR(iso);
   _tCalFechar(); tempModalMudou();
@@ -496,31 +515,82 @@ function _tCalRender() {
     <div class="temp-cal-g">${TEMP_DOW.map((w, i) => `<em class="${i === 0 ? 'folga' : ''}">${w}</em>`).join('')}${cel.join('')}</div>
     <div class="temp-cal-f"><span><i class="temp-cal-dot"></i> feriado</span><button onclick="tempCalEscolher('${hoje}')"><i class="fas fa-calendar-day"></i> Hoje</button></div>`;
 }
-function tempFecharRegistro() { _tCalFechar(); document.getElementById('temp-ov')?.classList.remove('open'); _tempModal = null; }
-function tempModalTurno(t) { if (!_tempModal) return; _tempModal.turno = t; document.querySelectorAll('.temp-seg button').forEach(b => b.classList.toggle('on', b.dataset.t === t)); tempModalMudou(); }
-function tempModalMudou() {
-  if (!_tempModal) return;
-  _tempModal.data = document.getElementById('temp-m-data').value || _tempModal.data;
-  const { data, turno } = _tempModal;
-  const ym = data.slice(0, 7);
-  const lerMes = ym === _tYm(tempState.ano, tempState.mes) ? Promise.resolve(tempState.leituras) : dbGetT(`${TEMP_RAIZ}/leituras/${tempState.unidadeId}/${ym}`);
-  Promise.resolve(lerMes).then(mes => {
-    mes = mes || {};
-    const eqs = _tEquipsDaUnidade(tempState.unidadeId).filter(e => !_tempModal.equipId || e.id === _tempModal.equipId);
-    const [y, mo, d] = data.split('-').map(Number);
-    const aviso = !_tDiaUtil(y, mo - 1, d) ? `<tr><td colspan="5" class="temp-aviso"><i class="fas fa-triangle-exclamation"></i> ${_tFeriado(data) ? 'Feriado: ' + _tEsc(_tFeriado(data).nome || '') : 'Domingo'} — leitura opcional.</td></tr>` : '';
-    document.getElementById('temp-m-tb').innerHTML = aviso + (eqs.map(e => {
-      const l = mes[_tChave(e.id, data, turno)];
-      if (_tOk(l) && !_tempModal.edicao) return `<tr><td><b>${_tEsc(e.codigo)}</b><div class="temp-fx">${_tEsc(e.tipo || '')}${e.legenda ? ' · ' + _tEsc(e.legenda) : ''}</div></td><td class="temp-fx">${_tFmt(e.min)} ~ ${_tFmt(e.max)} ºC</td>
-        <td colspan="3" class="temp-done"><i class="fas fa-check"></i> já registrado (${_tEsc(l.nome || l.login || '')}${l.gravadoEm ? ', ' + new Date(l.gravadoEm).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : ''}) — ${l.abono ? 'sem leitura: ' + _tEsc(TEMP_ABONOS[l.abono] || l.abono) : 'atual ' + _tFmt(l.atual) + ' ºC'}
-        <button class="temp-lnk" onclick="tempEditarLinha('${e.id}')"><i class="fas fa-pen"></i> editar</button></td></tr>`;
-      return _tLinhaForm(e, l, mes[_tChave(e.id, data, turno === 'manha' ? 'tarde' : 'manha')]);
-    }).join('') || '<tr><td colspan="5">Sem equipamentos.</td></tr>');
-    document.querySelectorAll('#temp-m-tb input[type=number]').forEach(i => _tValidarInput(i));
-    setTimeout(() => document.querySelector('#temp-m-tb input')?.focus(), 30);
-  });
+// ── rascunho: linhas digitadas e ainda não salvas ──
+function _tSerial(tr) {
+  const campos = [...tr.querySelectorAll('[data-f]'), ...(_tDet(tr)?.querySelectorAll('[data-f]') || [])];
+  return tr.classList.contains('abn') + '|' + campos.filter(i => !/^oc./.test(i.dataset.f)).map(i => i.type === 'checkbox' || i.type === 'radio' ? i.checked : i.value.trim()).join('|');
 }
-function tempEditarLinha(equipId) { _tempModal.equipId = equipId; _tempModal.edicao = true; tempModalMudou(); }
+function _tSuja(tr) { return tr._ini !== undefined && tr._ini !== _tSerial(tr); }
+function _tNosSujos(nos) { return nos.some(n => n.matches?.('tr[data-eq]') && _tSuja(n)); }
+function _tNosTela() { return [...(document.getElementById('temp-m-tb')?.children || [])]; }
+function _tTemRascunho() { return !!_tempModal && (_tNosSujos(_tNosTela()) || Object.values(_tempModal.rasc).some(x => _tNosSujos([...x.nos.children]))); }
+function _tFecharRegistroJa() { _tCalFechar(); document.getElementById('temp-ov')?.classList.remove('open'); const tb = document.getElementById('temp-m-tb'); if (tb) tb.innerHTML = ''; _tempModal = null; }
+async function tempFecharRegistro() {
+  const m = _tempModal;
+  if (m?.salvando) { _tToast('Aguarde: gravação em andamento.', 'info'); return; }
+  if (_tTemRascunho()) {
+    if (!await uiConfirmar({ tipo: 'aviso', titulo: 'Descartar leituras digitadas?', mensagem: 'Há leituras digitadas e ainda não salvas.', confirmar: 'Descartar' })) return;
+    if (_tempModal !== m || m.salvando) return;
+  }
+  _tFecharRegistroJa();
+}
+function tempModalTurno(t) {
+  if (!_tempModal || _tempModal.salvando) return;
+  _tempModal.turno = t;
+  document.querySelectorAll('.temp-seg button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
+  tempModalMudou();
+}
+function _tLinhaPronta(tr, l) {   // marca o estado inicial da linha (para saber o que foi digitado)
+  tr._ant = l || null; tr._ini = _tSerial(tr);
+  tempValidar(tr.querySelector('[data-f=atual]'));
+}
+async function tempModalMudou() {
+  const m = _tempModal; if (!m || m.salvando) return;
+  const tb = document.getElementById('temp-m-tb'), btn = document.getElementById('temp-m-salvar');
+  if (m.carregado) {   // guarda as linhas do turno/data anterior
+    const nos = document.createElement('tbody'); nos.append(..._tNosTela());
+    if (_tNosSujos([...nos.children])) m.rasc[m.chave] = { nos, mes: m.mes }; else delete m.rasc[m.chave];
+  }
+  m.data = document.getElementById('temp-m-data').value || m.data;
+  const { data, turno } = m, chave = `${data}|${turno}`, ym = data.slice(0, 7);
+  m.chave = chave; m.carregado = false; btn.disabled = true;
+  document.getElementById('temp-m-msg').textContent = 'Tab/Enter avança. Laranja = fora da faixa · Vermelho = mín/máx/atual incoerentes. Parado: "Sem leitura".';
+  const g = m.rasc[chave];
+  if (g) { delete m.rasc[chave]; tb.replaceChildren(...g.nos.children); m.mes = g.mes; m.carregado = true; btn.disabled = false; return; }
+  tb.innerHTML = '<tr><td colspan="5">Carregando…</td></tr>';
+  let mes;
+  try { mes = (await dbLerT(`${TEMP_RAIZ}/leituras/${m.uid}/${ym}`)) || {}; }
+  catch (e) {
+    if (_tempModal === m && m.chave === chave && !m.carregado) tb.innerHTML = `<tr><td colspan="5" class="temp-aviso">${_T_ERRO_LER} <button class="temp-lnk" onclick="tempModalMudou()">tentar de novo</button></td></tr>`;
+    return;
+  }
+  if (_tempModal !== m || m.chave !== chave || m.carregado) return;   // trocou de turno/data enquanto carregava
+  m.mes = mes;
+  const eqs = _tEquipsDaUnidade(m.uid).filter(e => !m.equipId || e.id === m.equipId);
+  const [y, mo, d] = data.split('-').map(Number);
+  const aviso = !_tDiaUtil(y, mo - 1, d) ? `<tr><td colspan="5" class="temp-aviso"><i class="fas fa-triangle-exclamation"></i> ${_tFeriado(data) ? 'Feriado: ' + _tEsc(_tFeriado(data).nome || '') : 'Domingo'} — leitura opcional.</td></tr>` : '';
+  tb.innerHTML = aviso + (eqs.map(e => {
+    const l = mes[_tChave(e.id, data, turno)];
+    if (_tOk(l) && !m.edicao) return `<tr data-pronta="${e.id}"><td><b>${_tEsc(e.codigo)}</b><div class="temp-fx">${_tEsc(e.tipo || '')}${e.legenda ? ' · ' + _tEsc(e.legenda) : ''}</div></td><td class="temp-fx">${_tFmt(e.min)} ~ ${_tFmt(e.max)} ºC</td>
+      <td colspan="3" class="temp-done"><i class="fas fa-check"></i> já registrado (${_tEsc(l.nome || l.login || '')}${l.gravadoEm ? ', ' + new Date(l.gravadoEm).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : ''}) — ${l.abono ? 'sem leitura: ' + _tEsc(TEMP_ABONOS[l.abono] || l.abono) : 'atual ' + _tFmt(l.atual) + ' ºC'}
+      <button class="temp-lnk" onclick="tempEditarLinha('${e.id}')"><i class="fas fa-pen"></i> editar</button></td></tr>`;
+    return _tLinhaForm(e, l, mes[_tChave(e.id, data, turno === 'manha' ? 'tarde' : 'manha')]);
+  }).join('') || '<tr><td colspan="5">Sem equipamentos.</td></tr>');
+  tb.querySelectorAll('tr[data-eq]').forEach(tr => _tLinhaPronta(tr, mes[_tChave(tr.dataset.eq, data, turno)]));
+  m.carregado = true; btn.disabled = false;
+  setTimeout(() => document.querySelector('#temp-m-tb input')?.focus(), 30);
+}
+function tempEditarLinha(equipId) {   // troca só esta linha; as outras mantêm o que foi digitado
+  const m = _tempModal, e = tempState.equipamentos[equipId]; if (!m || !e || m.salvando) return;
+  const velha = document.querySelector(`#temp-m-tb tr[data-pronta="${equipId}"]`); if (!velha) return;
+  const l = m.mes[_tChave(equipId, m.data, m.turno)];
+  velha.insertAdjacentHTML('beforebegin', _tLinhaForm(e, l, m.mes[_tChave(equipId, m.data, m.turno === 'manha' ? 'tarde' : 'manha')]));
+  velha.remove();
+  const tr = document.querySelector(`#temp-m-tb tr[data-eq="${equipId}"]`);
+  _tLinhaPronta(tr, l); tr.querySelector('[data-f=atual]')?.focus();
+}
+// alguém mudou o registro depois que a linha foi aberta?
+function _tMudou(a, b) { const f = x => x ? JSON.stringify([x.min ?? null, x.max ?? null, x.atual ?? null, x.abono || null, x.justificativa || null]) : ''; return f(a) !== f(b); }
 function _tLinhaForm(e, l, outro) {   // outro = leitura do outro turno (bloqueia 'dia todo')
   const v = (x) => x == null ? '' : String(x).replace('.', ',');
   const fora = l?.atual != null && (l.atual < e.min || l.atual > e.max);
@@ -656,15 +726,22 @@ function tempValidar(inp) {
 function _tValidarInput(i) { if (i) tempValidar(i); }
 
 async function tempSalvarRegistro() {
-  if (!_tempModal) return;
-  const { data, turno } = _tempModal;
-  const uid = tempState.unidadeId, ym = data.slice(0, 7);
+  const m = _tempModal; if (!m || !m.carregado || m.salvando) return;
+  const { data, turno, uid } = m, ym = data.slice(0, 7);
   const ag = _tAgora();
   if (data > _tIso(ag.getFullYear(), ag.getMonth(), ag.getDate())) { _tToast('Não é possível registrar data futura.', 'error'); return; }
   const up = {}, erros = [], ocorrer = [];
-  const mes = ym === _tYm(tempState.ano, tempState.mes) ? tempState.leituras : (await dbGetT(`${TEMP_RAIZ}/leituras/${uid}/${ym}`)) || {};
+  const btn = document.getElementById('temp-m-salvar'), tb = document.getElementById('temp-m-tb');
+  const travar = (on) => { m.salvando = on; btn.disabled = on; tb.inert = on; };
+  travar(true);
+  try {
+  let mes;
+  try { mes = (await dbLerT(`${TEMP_RAIZ}/leituras/${uid}/${ym}`)) || {}; } catch (e) { _tToast(_T_ERRO_LER, 'error'); return; }
   document.querySelectorAll('#temp-m-tb tr[data-eq]').forEach(tr => {
     const e = tempState.equipamentos[tr.dataset.eq]; if (!e) return;
+    const querOc = !!_tDet(tr)?.querySelector('[data-f=oc]')?.checked;
+    if (!_tSuja(tr) && !querOc) return;   // linha não mexida: não regrava
+    if (_tMudou(tr._ant, mes[_tChave(e.id, data, turno)])) { erros.push(`${e.codigo}: registro alterado por outra pessoa; anote o valor, feche e abra de novo`); return; }
     const g = (f) => tr.querySelector(`[data-f=${f}]`) || _tDet(tr)?.querySelector(`[data-f=${f}]`);
     const mn = _tNum(g('min').value), mx = _tNum(g('max').value), at = _tNum(g('atual').value);
     const just = (g('just')?.value || '').trim();
@@ -683,7 +760,7 @@ async function tempSalvarRegistro() {
         const reg = { equipId: e.id, data, turno: t, min: null, max: null, atual: null, abono, justificativa: just || null,
           ocorrenciaId: ant?.ocorrenciaId || null,
           login: ant?.login || _tLogin(), nome: ant?.nome || currentSession?.nomeCompleto || _tLogin(),
-          gravadoEm: ant?.gravadoEm || dbServerTs() };
+          gravadoEm: ant?.gravadoEm || dbServerTs(), loginOriginal: ant?.loginOriginal || null };
         if (ant) { reg.editadoEm = dbServerTs(); reg.editadoPor = _tLogin(); }
         up[`${TEMP_RAIZ}/leituras/${uid}/${ym}/${chave}`] = reg;
       });
@@ -692,7 +769,7 @@ async function tempSalvarRegistro() {
     }
     if (mn == null && mx == null && at == null && !just) {   // linha totalmente em branco: na edição apaga o registro do turno; no lançamento ignora
       const chave = _tChave(e.id, data, turno);
-      if (_tempModal.edicao && mes[chave]) up[`${TEMP_RAIZ}/leituras/${uid}/${ym}/${chave}`] = null;
+      if (mes[chave]) up[`${TEMP_RAIZ}/leituras/${uid}/${ym}/${chave}`] = null;
       return;
     }
     if (at == null) { erros.push(`${nome}: informe a temperatura atual`); return; }
@@ -701,15 +778,18 @@ async function tempSalvarRegistro() {
     const reg = { equipId: e.id, data, turno, min: mn, max: mx, atual: at, abono: null, justificativa: just || null,
       ocorrenciaId: ant?.ocorrenciaId || null,
       login: ant?.login || _tLogin(), nome: ant?.nome || currentSession?.nomeCompleto || _tLogin(),
-      gravadoEm: ant?.gravadoEm || dbServerTs() };
+      gravadoEm: ant?.gravadoEm || dbServerTs(), loginOriginal: ant?.loginOriginal || null };
     if (ant) { reg.editadoEm = dbServerTs(); reg.editadoPor = _tLogin(); }
     up[`${TEMP_RAIZ}/leituras/${uid}/${ym}/${chave}`] = reg;
     if (ocOn && (at < e.min || at > e.max)) ocorrer.push({ e, just, ocf, at, mn, mx, caminhos: [`${TEMP_RAIZ}/leituras/${uid}/${ym}/${chave}`] });
   });
   if (erros.length) { const m = document.getElementById('temp-m-msg'); m.innerHTML = `<span class="temp-ic-red"><i class="fas fa-circle-xmark"></i> ${_tEsc(erros.join(' · '))}</span>`; return; }
   if (!Object.keys(up).length) { _tToast('Nenhuma leitura preenchida.', 'info'); return; }
-  const btn = document.getElementById('temp-m-salvar'); btn.disabled = true;
-  // ocorrências automáticas (texto = observação); o id vai junto na leitura
+  const apagar = Object.values(up).filter(v => v === null).length;
+  if (apagar && !await uiConfirmar({ tipo: 'perigo', titulo: 'Apagar registro?', mensagem: `${apagar} linha(s) em branco: o registro de ${_tBR(data)} · ${TEMP_TURNOS[turno]} será apagado. Não dá para desfazer.`, confirmar: 'Apagar' })) return;
+  // leitura primeiro: falha ao gravar não deixa ocorrência solta nem duplicada
+  if (!await dbUpdateT(up)) { _tToast('Erro ao salvar leituras. O que foi digitado continua na tela.', 'error'); return; }
+  // ocorrências automáticas (texto = observação); o id é ligado à leitura já gravada
   const geradas = [];
   for (const o of ocorrer) {
     try {
@@ -727,26 +807,53 @@ async function tempSalvarRegistro() {
         especificos: { leitura: `${_tFmt(o.at)} ºC`, faixaAceitavel: `${_tFmt(o.e.min)} a ${_tFmt(o.e.max)} ºC`, unidade: 'ºC', duracaoMin: '' },
         origem: { tipo: 'temperatura', unidadeId: uid, equipId: o.e.id, data },
       });
-      if (oc) { o.caminhos.forEach(c => { if (up[c]) up[c].ocorrenciaId = oc.id; }); geradas.push(oc.numero); }
+      if (oc) {
+        geradas.push(oc.numero);
+        const lig = {};
+        o.caminhos.forEach(c => { lig[c + '/ocorrenciaId'] = oc.id; lig[c + '/editadoPor'] = _tLogin(); lig[c + '/editadoEm'] = dbServerTs(); });   // regra do banco exige editadoPor
+        if (!await dbUpdateT(lig)) _tToast(`Ocorrência ${oc.numero} criada, mas não ligada à leitura de ${o.e.codigo}. Não gere outra.`, 'error');
+      }
     } catch (err) { console.warn('[temperatura] ocorrência', err); _tToast(`Não foi possível gerar a ocorrência de ${o.e.codigo}.`, 'error'); }
   }
-  const ok = await dbUpdateT(up);
-  btn.disabled = false;
-  if (!ok) { _tToast('Erro ao salvar leituras.', 'error'); return; }
   const apag = Object.values(up).filter(v => v === null).length, salv = Object.keys(up).length - apag;
   _tToast(`${salv ? salv + ' leitura(s) salva(s).' : ''}${apag ? ' ' + apag + ' registro(s) apagado(s).' : ''}${geradas.length ? ` Ocorrência ${geradas.join(', ')} gerada.` : ''}`, 'success');
-  tempFecharRegistro();
+  tb.innerHTML = ''; m.carregado = false; travar(false);
+  const resta = Object.entries(m.rasc).find(([, x]) => _tNosSujos([...x.nos.children]));
+  if (!resta) { _tFecharRegistroJa(); return; }
+  // há outro turno/data digitado e não salvo: volta para ele
+  const [dt, t] = resta[0].split('|');
+  document.getElementById('temp-m-data').value = dt;
+  const rot = document.querySelector('#temp-m-dbtn span'); if (rot) rot.textContent = _tBR(dt);
+  tempModalTurno(t);
+  _tToast(`Falta salvar: ${_tBR(dt)} · ${TEMP_TURNOS[t]}.`, 'info');
+  } finally { if (m.salvando) travar(false); }
 }
 
 async function tempExcluirLeitura(equipId, iso) {
   const e = tempState.equipamentos[equipId]; if (!e) return;
-  const ok = typeof uiConfirmar === 'function'
-    ? await uiConfirmar({ tipo: 'perigo', titulo: 'Excluir leituras?', mensagem: `${e.codigo} — ${_tBR(iso)} (manhã e tarde).`, confirmar: 'Excluir' })
-    : false;
-  if (!ok) return;
   const base = `${TEMP_RAIZ}/leituras/${tempState.unidadeId}/${iso.slice(0, 7)}`;
-  const r = await dbUpdateT({ [`${base}/${_tChave(equipId, iso, 'manha')}`]: null, [`${base}/${_tChave(equipId, iso, 'tarde')}`]: null });
-  _tToast(r ? 'Leituras excluídas.' : 'Erro ao excluir.', r ? 'success' : 'error');
+  const tem = ['manha', 'tarde'].filter(t => _tLeitura(equipId, iso, t));
+  if (!tem.length) return;
+  let turnos = tem;
+  if (tem.length > 1) {
+    turnos = await _tEscolherTurnos(`${e.codigo} — ${_tBR(iso)}`);
+    if (!turnos) return;
+  }
+  if (!await uiConfirmar({ tipo: 'perigo', titulo: 'Excluir leitura?', mensagem: `${_tEsc(e.codigo)} — ${_tBR(iso)} (${turnos.map(t => TEMP_TURNOS[t]).join(' e ')}). Não dá para desfazer.`, confirmar: 'Excluir' })) return;
+  const r = await dbUpdateT(Object.fromEntries(turnos.map(t => [`${base}/${_tChave(equipId, iso, t)}`, null])));
+  _tToast(r ? 'Leitura excluída.' : 'Erro ao excluir.', r ? 'success' : 'error');
+}
+function _tEscolherTurnos(alvo) {
+  return new Promise(fim => {
+    let ov = document.getElementById('temp-ov');
+    if (!ov) { ov = document.createElement('div'); ov.id = 'temp-ov'; ov.className = 'temp-ov'; document.body.appendChild(ov); }
+    const sair = v => { ov.classList.remove('open'); fim(v); };
+    ov.innerHTML = `<div class="temp-modal" style="width:min(94vw,460px)"><div class="temp-mh"><h3><i class="fas fa-trash temp-ic-red"></i> Excluir qual turno?</h3><button class="temp-x" data-v="">&times;</button>
+      <div class="temp-mh-row">${_tEsc(alvo)}</div></div>
+      <div class="temp-mf"><button class="temp-btn" data-v="">Cancelar</button><div class="temp-sp"></div><button class="temp-btn" data-v="manha">Manhã</button><button class="temp-btn" data-v="tarde">Tarde</button><button class="temp-btn" data-v="manha,tarde">Ambos</button></div></div>`;
+    ov.onclick = ev => { const b = ev.target.closest('[data-v]'); if (b) sair(b.dataset.v ? b.dataset.v.split(',') : null); else if (ev.target === ov) sair(null); };
+    ov.classList.add('open');
+  });
 }
 
 // ── backup por planilha ────────────────────────────────────────
@@ -780,7 +887,8 @@ async function tempExportar(modo, periodo = 'mes') {
   {
     _tToast('Gerando planilha…', 'info');
     for (const u of unids) {
-      const tudo = (await dbGetT(`${TEMP_RAIZ}/leituras/${u.id}`)) || {};
+      let tudo;
+      try { tudo = (await dbLerT(`${TEMP_RAIZ}/leituras/${u.id}`, 60000)) || {}; } catch (err) { _tToast(`Exportação cancelada: falha ao ler ${u.nome}.`, 'error'); return; }
       Object.entries(tudo).filter(([ym]) => noPeriodo(ym)).forEach(([, mes]) => Object.values(mes || {}).forEach(l => {
         const e = tempState.equipamentos[l.equipId];
         L.push([u.nome, e?.codigo || l.equipId, e?.ativoId ? (_tAtivo(e.ativoId)?.codigo || '') : '', l.data, l.turno, l.min, l.max, l.atual, l.nome || l.login || '', l.justificativa || '', l.abono ? 'sem leitura: ' + (TEMP_ABONOS[l.abono] || l.abono) : '']);
@@ -797,8 +905,8 @@ async function tempExportar(modo, periodo = 'mes') {
     ...Object.entries(fer.fixos || {}).map(([k, v]) => [k, v?.nome || '', 'todo ano']),
     ...Object.entries(fer.datas || {}).map(([k, v]) => [k, v?.nome || '', 'só no ano'])]), 'Feriados');
   XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['Campo', 'Regra'], ['unidade', 'nome da unidade como aparece no filtro'], ['equipamento', 'código cadastrado na unidade'],
-    ['data', 'AAAA-MM-DD'], ['turno', 'manha ou tarde'], ['min / max / atual', 'número (ponto ou vírgula); atual obrigatório; mín ≤ atual ≤ máx'],
-    ['justificativa', 'obrigatória se atual fora da faixa do equipamento'], ['chave', 'unidade + equipamento + data + turno (conflito = já existe)'],
+    ['data', 'AAAA-MM-DD'], ['turno', 'manha ou tarde'], ['min / max / atual', 'número (ponto ou vírgula); atual obrigatório (exceto sem leitura); mín ≤ atual ≤ máx'],
+    ['observacao', 'opcional; obrigatória em "sem leitura" (exceto limpeza)'], ['situacao', '"sem leitura: motivo" quando atual vazio'], ['chave', 'unidade + equipamento + data + turno (conflito = já existe)'],
     ['Feriados', 'só informativo: feriados são editados no portal (Administração › Feriados)']]), 'Instruções');
   const nome = `temperatura-${modo === 'todas' ? 'unidades' : (unids[0]?.sigla || 'unidade')}-${periodo === 'ano' ? tempState.ano : ymSel}.xlsx`;
   XLSX.writeFile(wb, nome);
@@ -824,21 +932,23 @@ async function tempImportar(inp) {
     let data = String(r.data || '').trim();
     const br = data.match(/^(\d{2})\/(\d{2})\/(\d{4})$/); if (br) data = `${br[3]}-${br[2]}-${br[1]}`;
     const turno = norm(r.turno).replace('manhã', 'manha');
-    const mn = _tNum(r.min), mx = _tNum(r.max), at = _tNum(r.atual), just = String(r.justificativa || '').trim();
+    const mn = _tNum(r.min), mx = _tNum(r.max), at = _tNum(r.atual), just = String(r.observacao || r.justificativa || '').trim().slice(0, 300);
+    const sit = norm(r.situacao).replace(/^sem leitura:\s*/, '');
+    const abono = at == null && sit ? Object.keys(TEMP_ABONOS).find(k => k === sit || norm(TEMP_ABONOS[k]) === sit) || 'outro' : null;
     let st = 'nova', msg = 'Nova';
     if (!u) { st = 'erro'; msg = 'Unidade não encontrada ou sem acesso'; }
     else if (!e) { st = 'erro'; msg = 'Equipamento não encontrado na unidade'; }
     else if (!/^\d{4}-\d{2}-\d{2}$/.test(data)) { st = 'erro'; msg = 'Data inválida'; }
     else if (!['manha', 'tarde'].includes(turno)) { st = 'erro'; msg = 'Turno inválido'; }
-    else if (at == null) { st = 'erro'; msg = 'Atual vazio'; }
-    else if ((mn != null && mn > at) || (mx != null && mx < at)) { st = 'erro'; msg = 'Mín/Máx incoerente'; }
-    else if ((at < e.min || at > e.max) && !just) { st = 'erro'; msg = 'Fora da faixa sem justificativa'; }
+    else if (at == null && !abono) { st = 'erro'; msg = 'Atual vazio'; }
+    else if (abono && abono !== 'limpeza' && just.length < 3) { st = 'erro'; msg = 'Sem leitura: falta observação'; }
+    else if (!abono && ((mn != null && mn > at) || (mx != null && mx < at))) { st = 'erro'; msg = 'Mín/Máx incoerente'; }
     else {
       const k = `${u.id}/${data.slice(0, 7)}`;
-      if (!(k in cache)) cache[k] = (await dbGetT(`${TEMP_RAIZ}/leituras/${k}`)) || {};
+      if (!(k in cache)) { try { cache[k] = (await dbLerT(`${TEMP_RAIZ}/leituras/${k}`)) || {}; } catch (err) { _tToast(_T_ERRO_LER, 'error'); return; } }
       if (cache[k][_tChave(e.id, data, turno)]) { st = 'conf'; msg = 'Já existe (conflito)'; }
     }
-    linhas.push({ n: i + 2, r, u, e, data, turno, mn, mx, at, just, st, msg });
+    linhas.push({ n: i + 2, r, u, e, data, turno, mn, mx, at, abono, just, st, msg, ant: st === 'conf' ? cache[`${u.id}/${data.slice(0, 7)}`][_tChave(e.id, data, turno)] : null });
   }
   _tImport = { linhas, sobrescrever: false, arquivo: f.name };
   _tDesenharImport();
@@ -867,11 +977,12 @@ async function tempConfirmarImport() {
   const { linhas, sobrescrever } = _tImport;
   const up = {};
   linhas.filter(l => l.st === 'nova' || (sobrescrever && l.st === 'conf')).forEach(l => {
-    const fora = l.at < l.e.min || l.at > l.e.max;
     up[`${TEMP_RAIZ}/leituras/${l.u.id}/${l.data.slice(0, 7)}/${_tChave(l.e.id, l.data, l.turno)}`] = {
-      equipId: l.e.id, data: l.data, turno: l.turno, min: l.mn, max: l.mx, atual: l.at, justificativa: fora ? l.just : null,
-      login: _tLogin(), nome: String(l.r.responsavel || '').trim() || currentSession?.nomeCompleto || '',
-      gravadoEm: dbServerTs(), importado: true,
+      equipId: l.e.id, data: l.data, turno: l.turno, min: l.abono ? null : l.mn, max: l.abono ? null : l.mx, atual: l.at, abono: l.abono || null, justificativa: l.just || l.ant?.justificativa || null,
+      // sobrescrever mantém ocorrência, autor e data originais
+      ocorrenciaId: l.ant?.ocorrenciaId || null, loginOriginal: l.ant?.loginOriginal || null,
+      login: l.ant?.login || _tLogin(), nome: l.ant?.nome || String(l.r.responsavel || '').trim() || currentSession?.nomeCompleto || '',
+      gravadoEm: l.ant?.gravadoEm || dbServerTs(), importado: true,
       // sobrescrever exige editadoPor = quem grava (regra do banco)
       ...(l.st === 'conf' ? { editadoPor: _tLogin(), editadoEm: dbServerTs() } : {}) };
   });
@@ -913,8 +1024,10 @@ let _tSemDados = null, _tSemDadosVez = 0;
 async function _tCarregarComDados() {
   const vez = ++_tSemDadosVez, s = new Set();
   const uns = [...new Set(Object.values(tempState.equipamentos).map(e => e.unidadeId).filter(Boolean))];
-  await Promise.all(uns.map(async u => { const m = (await dbGetT(`${TEMP_RAIZ}/leituras/${u}`)) || {};
-    Object.values(m).forEach(x => Object.values(x || {}).forEach(l => l?.equipId && s.add(l.equipId))); }));
+  try {
+    await Promise.all(uns.map(async u => { const m = (await dbLerT(`${TEMP_RAIZ}/leituras/${u}`)) || {};
+      Object.values(m).forEach(x => Object.values(x || {}).forEach(l => l?.equipId && s.add(l.equipId))); }));
+  } catch (err) { if (vez === _tSemDadosVez) _tSemDados = null; return; }   // sem certeza → lixeira oculta
   if (vez !== _tSemDadosVez) return;
   _tSemDados = s;
   if (document.getElementById('cpanel-temperatura')?.classList.contains('active')) tempRenderConfig(true);
@@ -1090,18 +1203,30 @@ async function tempSalvarEquip() {
   const id = _tCfgEdit || ('tq_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5));
   if (Object.values(tempState.equipamentos).some(e => e.id !== id && e.unidadeId === unidadeId && String(e.codigo).toUpperCase() === codigo)) { _tToast('Já existe esse código na unidade.', 'error'); return; }
   const ant = tempState.equipamentos[id] || {};
+  if (ant.unidadeId && ant.unidadeId !== unidadeId) {   // leituras ficam guardadas por unidade: mudar esconderia o histórico
+    let tem; try { tem = await _tEquipTemLeituras(id, [ant.unidadeId]); } catch (err) { _tToast(_T_ERRO_LER, 'error'); return; }
+    if (tem) { _tToast(`${ant.codigo} tem leituras em ${_tNomeUnidade(ant.unidadeId)}. Arquive e cadastre um novo na outra unidade.`, 'error'); return; }
+  }
   const reg = { id, unidadeId, codigo, tipo: g('temp-c-tipo'), legenda: g('temp-c-leg'), min, max, obrigatorio: !document.getElementById('temp-c-transp').checked,
     ativoId: g('temp-c-ativo').startsWith('a:') ? g('temp-c-ativo').slice(2) : null,
     ambienteId: g('temp-c-ativo').startsWith('m:') ? g('temp-c-ativo').slice(2) : null,
+    ...(ant.legado ? { legado: ant.legado } : {}),
     ativo: ant.ativo !== false, criadoEm: ant.criadoEm || dbServerTs(), atualizadoEm: dbServerTs(), atualizadoPor: _tLogin() };
   const ok = await dbUpdateT({ [`${TEMP_RAIZ}/equipamentos/${id}`]: reg });
   _tToast(ok ? 'Equipamento salvo.' : 'Erro ao salvar.', ok ? 'success' : 'error');
   if (ok) { tempFecharEquip(); tempRenderConfig(); }
 }
+async function _tEquipTemLeituras(id, unidades) {
+  for (const u of unidades) {
+    const meses = (await dbLerT(`${TEMP_RAIZ}/leituras/${u}`)) || {};
+    if (Object.values(meses).some(m => Object.values(m || {}).some(l => l?.equipId === id))) return true;
+  }
+  return false;
+}
 async function tempExcluirEquip(id) {   // só equipamento sem nenhuma leitura; com dados, arquivar
   const e = tempState.equipamentos[id]; if (!e) return;
-  const meses = (await dbGetT(`${TEMP_RAIZ}/leituras/${e.unidadeId}`)) || {};
-  const tem = Object.values(meses).some(m => Object.values(m || {}).some(l => l?.equipId === id));
+  let tem;   // confere todas as unidades visíveis (o equipamento pode ter mudado de unidade no passado)
+  try { tem = await _tEquipTemLeituras(id, [...new Set([e.unidadeId, ..._tUnidadesVisiveis().map(u => u.id)])]); } catch (err) { _tToast(_T_ERRO_LER, 'error'); return; }
   if (tem) { _tToast(`${e.codigo} tem leituras registradas — use Arquivar.`, 'info'); return; }
   if (!await uiConfirmar({ tipo: 'perigo', titulo: 'Excluir equipamento?', mensagem: `${e.codigo} — ${e.legenda || e.tipo || ''}. Não tem leituras. Não dá para desfazer.`, confirmar: 'Excluir' })) return;
   const ok = await dbUpdateT({ [`${TEMP_RAIZ}/equipamentos/${id}`]: null });
@@ -1145,7 +1270,8 @@ function _tListaAcessos() {
 async function tempGravarAcessos(silencioso) {
   if (!tempPodeConfigurar()) { if (!silencioso) _tToast('Sem permissão para configurar a Temperatura.', 'error'); return; }
   const calc = tempCalcularAcessos();
-  const atual = (await dbGetT(`${TEMP_RAIZ}/acesso`)) || {};
+  let atual;
+  try { atual = (await dbLerT(`${TEMP_RAIZ}/acesso`)) || {}; } catch (err) { if (!silencioso) _tToast(_T_ERRO_LER, 'error'); return; }
   const up = {};
   Object.entries(calc).forEach(([login, a]) => {
     if (_tSigAcesso(a) !== _tSigAcesso(atual[login]) || !atual[login])

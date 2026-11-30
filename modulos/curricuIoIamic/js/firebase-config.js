@@ -82,6 +82,49 @@ const PATHS = {
     imagens: 'rh_imagens'
 };
 
+// ---- Segurança das gravações ----
+// Forma canônica para comparar: ordem das chaves, nulos e vazios não contam como diferença.
+function canonico(v) {
+    if (v === null || v === undefined || v === '') return undefined;
+    if (typeof v !== 'object') return JSON.stringify(v);
+    const p = Object.keys(v).sort().map(k => [k, canonico(v[k])]).filter(([, c]) => c !== undefined);
+    return p.length ? '{' + p.map(([k, c]) => JSON.stringify(k) + ':' + c).join(',') + '}' : undefined;
+}
+const mesmoValor = (a, b) => canonico(a) === canonico(b);
+const camposMudados = (novos, antes) =>
+    Object.fromEntries(Object.entries(novos).filter(([k, v]) => !mesmoValor(v, (antes || {})[k])));
+
+async function exigirRegistro(path, id) {
+    const s = await db.ref(`${path}/${id}`).once('value');
+    if (!s.exists()) throw new Error('Este registro foi excluído por outra pessoa. Nada foi gravado.');
+}
+
+// Acompanha cada gravação: avisa se o servidor não confirma e segura o fechamento da página.
+let _gravando = 0;
+async function _acompanhar(fn) {
+    _gravando++;
+    const aviso = setTimeout(() => toast('Sem confirmação do servidor: a alteração ainda NÃO foi gravada. Não feche a página até a conexão voltar.', 'error', 10000), 8000);
+    try { return await fn(); } catch (e) {
+        // Erro recriado aqui: o navegador não dispara `unhandledrejection` para erros nascidos no script
+        // do Firebase, que vem de outro domínio.
+        throw Object.assign(new Error(e?.message || String(e)), { code: e?.code, falhaGravacao: true });
+    } finally { clearTimeout(aviso); _gravando--; }
+}
+window.addEventListener('beforeunload', e => { if (_gravando > 0) { e.preventDefault(); e.returnValue = ''; } });
+// Telas sem tratamento próprio: a falha não pode passar em silêncio.
+window.addEventListener('unhandledrejection', e => {
+    if (e.reason?.falhaGravacao && typeof toast === 'function') toast('A operação falhou e pode NÃO ter sido gravada: ' + (e.reason?.message || e.reason || ''), 'error', 8000);
+});
+
+// Baixa um JSON no computador (cópia antes de ações que apagam dados).
+function baixarJson(nome, dados) {
+    const url = URL.createObjectURL(new Blob([JSON.stringify(dados, null, 2)], { type: 'application/json' }));
+    const a = document.createElement('a');
+    a.href = url; a.download = nome;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
 // Helpers de acesso
 const DB = {
     async getAll(path) {
@@ -95,15 +138,61 @@ const DB = {
     },
     async save(path, id, data) {
         let key = id;
-        if (id) await db.ref(`${path}/${id}`).update(data);
-        else { const ref = db.ref(path).push(); await ref.set(data); key = ref.key; }
+        if (id) await _acompanhar(async () => {
+            // `update` sobre registro que outra pessoa excluiu recriaria só um pedaço dele.
+            if (!path.startsWith(PATHS.bancoHoras + '/')) await exigirRegistro(path, id);
+            await db.ref(`${path}/${id}`).update(data);
+        });
+        else { const ref = db.ref(path).push(); await _acompanhar(() => ref.set(data)); key = ref.key; }
         // O RH é a fonte de cargo e unidade dos usuários do Dados LAMIC vinculados (rh_funcionarios/{id}/login).
         if (path === PATHS.funcionarios) sincronizarDados([key]);
         else if ((path === PATHS.cargos || path === PATHS.unidades) && id && 'nome' in (data || {})) sincronizarDados(null);
         return key;
     },
-    async set(path, data) { await db.ref(path).set(data); },
-    async remove(path, id) { await db.ref(`${path}/${id}`).remove(); },
+    async set(path, data) { await _acompanhar(() => db.ref(path).set(data)); },
+    async remove(path, id) { await _acompanhar(() => db.ref(`${path}/${id}`).remove()); },
+    // Grava só os campos de `novos` que diferem de `antes` (o resto pode ter mudado por outra pessoa).
+    async saveMudancas(path, id, novos, antes) {
+        const mud = camposMudados(novos, antes);
+        if (Object.keys(mud).length) await this.save(path, id, mud);
+        return mud;
+    },
+    // Transação: `fn(atual)` devolve o novo valor; undefined cancela. `fn` pode rodar mais de uma
+    // vez e receber null antes de o servidor responder. Devolve { ok, valor }.
+    async tx(path, fn) {
+        const r = await _acompanhar(() => db.ref(path).transaction(fn, undefined, false));
+        return { ok: r.committed, valor: r.snapshot.val() };
+    },
+    // Grava vários registros de uma vez (tudo ou nada), só se `valida(lista atual)` aprovar o que está
+    // no banco no instante da gravação. Cada item: { id?, dados }; sem id = novo. Devolve os ids.
+    async saveSe(path, itens, valida) {
+        const alvo = itens.map(i => ({ key: i.id || db.ref(path).push().key, novo: !i.id, dados: JSON.parse(JSON.stringify(i.dados)) }));
+        let aprovado = false;
+        const r = await this.tx(path, cur => {
+            aprovado = valida(Object.entries(cur || {}).map(([id, v]) => ({ id, ...v })))
+                && alvo.every(a => a.novo || (cur && cur[a.key]));
+            // Nulo pode ser só o cache ainda vazio: devolver o próprio valor força a conferência no servidor.
+            if (!aprovado) return cur;
+            const res = { ...(cur || {}) };
+            alvo.forEach(a => { res[a.key] = a.novo ? a.dados : { ...res[a.key], ...a.dados }; });
+            return res;
+        });
+        if (!aprovado || !r.ok) throw new Error('Outra pessoa lançou ou alterou dados deste funcionário enquanto a janela estava aberta. Nada foi gravado. Feche, recarregue a página e confira antes de lançar.');
+        return alvo.map(a => a.key);
+    },
+    // Altera uma lista do registro sobre o conteúdo atual do banco. `fn(lista)` devolve a nova
+    // lista, ou null quando o item a mudar não está mais lá.
+    async txLista(path, id, campo, fn) {
+        await _acompanhar(() => exigirRegistro(path, id));
+        let achou = true;
+        const r = await this.tx(`${path}/${id}/${campo}`, cur => {
+            const nova = fn(Object.values(cur || {}).filter(x => x != null));
+            achou = nova !== null;
+            return achou ? JSON.parse(JSON.stringify(nova)) : cur;
+        });
+        if (!achou || !r.ok) throw new Error('Este item foi alterado ou excluído por outra pessoa. Nada foi gravado; recarregue a página.');
+        return Object.values(r.valor || {});
+    },
     watch(path, cb) { db.ref(path).on('value', snap => cb(snap.val())); }
 };
 

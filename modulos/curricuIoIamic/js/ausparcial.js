@@ -257,35 +257,14 @@ function detalheAusParcial(x, onClose) {
 // dos avos do 13º — o sistema guarda o fato e deriva o número toda vez.
 async function apRecalcBanco(fid, mesRef) {
     if (!fid || !mesRef) return;
-    const total = apState.itens
+    const somar = async () => (await DB.getAll(PATHS.ausenciasParciais))
         .filter(x => x.funcionarioId === fid && x.tratamento === TRAT_BANCO && (x.mesRef || mesDe(x.data)) === mesRef)
         .reduce((s, x) => s + apMinDe(x), 0);
-
-    const atual = bhState.banco[mesRef]?.[fid] || null;
-    const eraNovo = !atual;
-
-    if (!total) {
-        if (!atual) return;
-        // Linha que só existia por causa das parciais some junto: uma linha 00:00 ancoraria o
-        // ciclo de quem talvez nem tenha acordo de compensação.
-        if (!(Number(atual.extraMin) || 0) && !(Number(atual.atrasoMin) || 0)) {
-            await DB.remove(`${PATHS.bancoHoras}/${mesRef}`, fid);
-            delete bhState.banco[mesRef][fid];
-            return;
-        }
-        const zerada = { ...atual, parcialMin: 0, lancadoEm: hoje() };
-        await DB.save(`${PATHS.bancoHoras}/${mesRef}`, fid, zerada);
-        bhState.banco[mesRef][fid] = zerada;
-        return;
-    }
-
-    const linha = { ...(atual || { extraMin: 0, atrasoMin: 0 }), parcialMin: total, lancadoEm: hoje() };
-    await DB.save(`${PATHS.bancoHoras}/${mesRef}`, fid, linha);
-    bhState.banco[mesRef] = { ...(bhState.banco[mesRef] || {}), [fid]: linha };
-
+    const eraNovo = !bhState.banco[mesRef]?.[fid];
+    await bhGravarDerivado(mesRef, fid, 'parcialMin', somar);
     // Primeira linha do funcionário naquele mês pode ter movido a âncora do ciclo — mesmo
     // aviso que a grade dá quando o RH digita direto lá.
-    if (eraNovo) bhAvisaAncora(fid, mesRef);
+    if (eraNovo && bhState.banco[mesRef]?.[fid]) bhAvisaAncora(fid, mesRef);
 }
 
 // Por que o desconto no banco pode ser recusado. Devolve a mensagem, ou null se está liberado.

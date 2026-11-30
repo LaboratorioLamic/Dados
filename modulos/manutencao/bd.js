@@ -100,14 +100,81 @@ function _stripUndefined(obj) {
 async function dbSave(path, data, guardEmpty = true) {
   if (guardEmpty && !_hasContent(data)) {
     console.warn(`[bd.js] dbSave("${path}"): dado vazio ignorado — banco protegido.`);
-    return;
+    return false;
   }
   try {
     await _db.ref(path).set(_stripUndefined(data));
+    return true;
   } catch (err) {
     console.error(`[bd.js] dbSave("${path}") falhou:`, err);
+    if (typeof showToast === 'function') showToast('Falha ao salvar: a última alteração NÃO foi gravada. Recarregue a página e tente novamente.', 'error');
+    return false;
   }
 }
+
+// ── Mesclagem de 3 vias (base lida do banco, versão local, versão atual do banco) ──
+// Aplica sobre `atual` só o que mudou de `base` para `local`. Listas de registros são casadas
+// por id/ativoId/url; as demais listas valem inteiras (local), salvo as de CONJUNTO.
+const _MESCLA_CONJUNTO = new Set(['otIds', 'ocorrenciaIds']);
+function _mVazio(v) { return v === null || v === undefined || (typeof v === 'object' && !Object.values(v).some(x => !_mVazio(x))); }
+function _mCanon(v) {
+  if (_mVazio(v)) return null;
+  if (Array.isArray(v)) return v.map(_mCanon);
+  if (typeof v === 'object') return Object.keys(v).sort().reduce((o, k) => { if (!_mVazio(v[k])) o[k] = _mCanon(v[k]); return o; }, {});
+  return v;
+}
+function _mIgual(a, b) { return JSON.stringify(_mCanon(a)) === JSON.stringify(_mCanon(b)); }
+function _mObj(v) { return !!v && typeof v === 'object' && !Array.isArray(v); }
+function _mChave(x) {
+  if (!_mObj(x)) return JSON.stringify(x);
+  if (x.id) return 'i' + x.id;
+  if (x.ativoId) return 'a' + x.ativoId;
+  if (x.url) return 'u' + x.url + '|' + (x.etapa || '');
+  if (x.ts) return JSON.stringify(_mCanon(x));
+  return x.descricao ? 'd' + x.descricao : JSON.stringify(_mCanon(x));
+}
+function dbMesclar(base, local, atual, conjunto = false) {
+  if (_mIgual(base, local)) return atual;
+  if (_mIgual(base, atual)) return local;
+  if (_mObj(local) && (_mObj(base) || _mVazio(base)) && (_mObj(atual) || _mVazio(atual))) {
+    const out = { ...(atual || {}) }, b = base || {};
+    new Set([...Object.keys(b), ...Object.keys(local)]).forEach(k => {
+      const v = dbMesclar(b[k], local[k], out[k], _MESCLA_CONJUNTO.has(k) || conjunto === 'tudo');
+      if (v === undefined || v === null) delete out[k]; else out[k] = v;
+    });
+    return out;
+  }
+  const lista = v => Array.isArray(v) || _mVazio(v);
+  if (lista(local) && lista(base) && lista(atual) && !(_mVazio(local) && _mVazio(base))) {
+    const L = (local || []).filter(x => x != null), Bs = (base || []).filter(x => x != null), A = (atual || []).filter(x => x != null);
+    const regs = [...L, ...Bs, ...A];
+    if (!regs.every(_mObj) && !conjunto) return local;
+    const mb = new Map(Bs.map(x => [_mChave(x), x])), ml = new Map(L.map(x => [_mChave(x), x])), ma = new Set(A.map(_mChave));
+    // item excluído aqui mas alterado por outra pessoa: mantém o dela
+    const out = A.filter(x => { const k = _mChave(x); return !mb.has(k) || ml.has(k) || !_mIgual(mb.get(k), x); })
+      .map(x => { const k = _mChave(x); return ml.has(k) ? dbMesclar(mb.get(k), ml.get(k), x, conjunto) : x; });
+    // item novo aqui entra; item que outra pessoa excluiu continua excluído
+    L.forEach(x => { const k = _mChave(x); if (!ma.has(k) && !mb.has(k)) out.push(x); });
+    return out;
+  }
+  return local;
+}
+
+// Transação sem eventos locais intermediários. fn recebe o valor atual (nunca undefined) e devolve o novo.
+// Retorna { ok, valor }. fn pode rodar mais de uma vez: não deve ter efeitos externos.
+async function dbMutar(path, fn) {
+  let aviso = setTimeout(() => { if (typeof showToast === 'function') showToast('Sem confirmação do servidor: ainda NÃO salvo. Mantenha esta aba aberta.', 'error'); }, 8000);
+  _dbPendentes++;
+  try {
+    const res = await _db.ref(path).transaction(cur => { const v = fn(cur); return v === undefined ? undefined : _stripUndefined(v); }, undefined, false);
+    return { ok: !!res.committed, valor: res.snapshot.val() };
+  } catch (err) {
+    console.error(`[bd.js] dbMutar("${path}") falhou:`, err);
+    return { ok: false, valor: null };
+  } finally { clearTimeout(aviso); _dbPendentes--; }
+}
+let _dbPendentes = 0;
+window.addEventListener('beforeunload', e => { if (_dbPendentes) { e.preventDefault(); e.returnValue = ''; } });
 
 async function dbLoad(path) {
   try {
@@ -190,6 +257,8 @@ function dbServerTs() { return firebase.database.ServerValue.TIMESTAMP; }
 
 window.dbSave        = dbSave;
 window.dbLoad        = dbLoad;
+window.dbMesclar     = dbMesclar;
+window.dbMutar       = dbMutar;
 window.dbGet         = dbGet;
 window.dbListen      = dbListen;
 window.dbRemove      = dbRemove;

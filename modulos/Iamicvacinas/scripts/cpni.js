@@ -357,7 +357,7 @@ function _cpniStartImport() {
     document.getElementById('cpni-progress-done').classList.add('hidden');
 
     const seen = new Set();
-    let idx = 0, seq = 0;
+    let idx = 0;
     const stats = { criados: 0, pacientesNovos: 0, duplicadas: 0, corrigidas: 0, semImuno: 0, semDose: 0, erro: 0 };
     const BATCH = 50;
     const total = _cpniParsedRows.length;
@@ -376,7 +376,7 @@ function _cpniStartImport() {
             if (!p) {
                 const isMinor = r.dtNasc ? getAge(r.dtNasc) < 18 : false;
                 p = {
-                    id: Date.now() + seq++,
+                    id: novoId(),
                     nome: r.nome.toUpperCase(),
                     cpf: r.cpf,
                     dtNasc: r.dtNasc || '',
@@ -409,7 +409,7 @@ function _cpniStartImport() {
             seen.add(dupKey);
 
             appointments.push({
-                id: Date.now() + seq++,
+                id: novoId(),
                 patientId: p.id,
                 vaccineId: vaccineId,
                 data: r.dataAplicacao,
@@ -448,9 +448,10 @@ function _cpniStartImport() {
 }
 
 function _cpniFinishImport(stats) {
-    _cpniImportRunning = false;
     try {
+        // saveAll() antes de baixar a marca: protege os registros até a gravação sair.
         saveAll();
+        _cpniImportRunning = false;
         renderPatients(); renderCalendar(); renderTable(); renderDashboard();
         if (typeof populateVaccineSelects === 'function') populateVaccineSelects();
         logAudit('Criado', 'importacao_cpni', String(Date.now()), 'Importação CPNI',
@@ -470,7 +471,8 @@ function _cpniFinishImport(stats) {
         document.getElementById('cpni-done-pacientes').textContent = stats.pacientesNovos;
         document.getElementById('cpni-done-corrigidas').textContent = stats.corrigidas;
         document.getElementById('cpni-done-duplicadas').textContent = stats.duplicadas;
-        document.getElementById('cpni-done-pulados').textContent = stats.semImuno + stats.semDose + stats.erro;
+        const pulados = document.getElementById('cpni-done-pulados');
+        if (pulados) pulados.textContent = stats.semImuno + stats.semDose + stats.erro;
         document.getElementById('cpni-btn-finish').disabled = false;
     }
 }
@@ -741,7 +743,7 @@ function saveCpniManualRecord() {
     }
 
     const newApp = {
-        id: Date.now(),
+        id: novoId(),
         patientId: pat.id,
         vaccineId: vac.id,
         data,

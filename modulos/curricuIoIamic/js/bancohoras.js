@@ -464,7 +464,7 @@ function bhBindCelulas(key) {
             const linhaAtual = bhState.banco[key]?.[fid];
             const temDerivado = !!((Number(linhaAtual?.parcialMin) || 0) || (Number(linhaAtual?.liberacaoMin) || 0));
             if (!bruto && outraVazia && !temDerivado) {
-                await bhRemoverLinha(key, fid);
+                await bhRemoverLinha(key, fid, { [col]: 0 });
                 return;
             }
 
@@ -490,7 +490,8 @@ function bhBindCelulas(key) {
             bhAtualizaLinha(tr, fid, key);
 
             try {
-                await DB.save(`${PATHS.bancoHoras}/${key}`, fid, linha);
+                await bhGravarLinha(key, fid, { [col]: min });
+                bhAtualizaLinha(tr, fid, key);
                 // Primeiro lançamento do funcionário pode ter movido a âncora do ciclo — a
                 // grade inteira precisa refletir isso, não só esta linha.
                 if (eraNovo) bhAvisaAncora(fid, key);
@@ -523,9 +524,7 @@ function bhBindCelulas(key) {
                 confirmText: derivado ? 'Zerar' : 'Remover', danger: true
             })) return;
             if (derivado) {
-                const linha = { ...bhState.banco[key][fid], extraMin: 0, atrasoMin: 0, lancadoEm: hoje() };
-                await DB.save(`${PATHS.bancoHoras}/${key}`, fid, linha);
-                bhState.banco[key][fid] = linha;
+                await bhGravarLinha(key, fid, { extraMin: 0, atrasoMin: 0 });
                 bhGrade();
                 return toast('Extra e atraso zerados.');
             }
@@ -534,10 +533,39 @@ function bhBindCelulas(key) {
     });
 }
 
-async function bhRemoverLinha(key, fid) {
+// Grava só os campos de `campos` sobre a linha atual do banco — extra, atraso, parcial e
+// liberação vêm de telas diferentes e uma não pode desfazer a outra. Com `limpar`, a linha some
+// quando as quatro ficam zeradas (linha 00:00 ancoraria o ciclo).
+async function bhGravarLinha(key, fid, campos, limpar = false) {
+    const r = await DB.tx(`${PATHS.bancoHoras}/${key}/${fid}`, cur => {
+        if (!cur && limpar) return null;
+        const l = { extraMin: 0, atrasoMin: 0, ...(cur || {}), ...campos, lancadoEm: hoje() };
+        if (limpar && !['extraMin', 'atrasoMin', 'parcialMin', 'liberacaoMin'].some(c => Number(l[c]) || 0)) return null;
+        return l;
+    });
+    if (!r.ok) throw new Error('Banco de horas não foi gravado. Tente de novo.');
+    bhState.banco[key] = { ...(bhState.banco[key] || {}) };
+    if (r.valor) bhState.banco[key][fid] = r.valor; else delete bhState.banco[key][fid];
+    return r.valor;
+}
+
+// Grava um campo derivado com a soma lida do banco. Confere de novo depois de gravar: outra
+// pessoa pode ter lançado entre a leitura e a gravação.
+async function bhGravarDerivado(key, fid, campo, somar) {
+    let total = await somar();
+    for (let i = 0; i < 4; i++) {
+        const atual = await DB.getObj(`${PATHS.bancoHoras}/${key}/${fid}`);
+        if (total || atual) await bhGravarLinha(key, fid, { [campo]: total }, !total);
+        const agora = await somar();
+        if (agora === total) return;
+        total = agora;
+    }
+    throw new Error('Outra pessoa está lançando ao mesmo tempo. Reabra a tela e salve de novo.');
+}
+
+async function bhRemoverLinha(key, fid, campos = { extraMin: 0, atrasoMin: 0 }) {
     try {
-        await DB.remove(`${PATHS.bancoHoras}/${key}`, fid);
-        if (bhState.banco[key]) delete bhState.banco[key][fid];
+        await bhGravarLinha(key, fid, campos, true);
         bhGrade();
         toast('Lançamento removido.');
     } catch (e) {
@@ -969,6 +997,31 @@ function detalheCicloBh(f, sit) {
 // atraso de outros meses do mesmo ciclo e podia pagar hora que o atraso de um mês vizinho já
 // tinha coberto. O banco de horas é um saldo ÚNICO por ciclo (CLT art. 59, §2º: compensação
 // entre excesso e falta), não uma fila de pagamentos mensais independentes.
+// O que define o valor a pagar num ciclo, em forma comparável.
+const bhAssinaturaSit = s => canonico(s && {
+    inicio: s.inicio, fimMes: s.fimMes, saldo: s.acumuladoMin || 0, lib: s.liberacaoMin || 0,
+    abertos: s.abertos, fechado: s.fechado ? 1 : 0
+});
+
+// Grava quitação/fechamento só se o ciclo no banco ainda for o que a janela mostrou: evita pagar
+// duas vezes ou pagar saldo que mudou. Depois confere o outro nó; se mudou no mesmo instante, desfaz.
+async function bhGravarPagamento(path, f, sit, reg) {
+    const visto = bhAssinaturaSit(sit), cargo = bhCargoDoFunc(f), quit = path === PATHS.bancoHorasQuitacoes;
+    const outro = quit ? PATHS.bancoHorasFechamentos : PATHS.bancoHorasQuitacoes;
+    const ler = () => Promise.all([DB.getObj(PATHS.bancoHoras), DB.getAll(outro)]);
+    const igual = (banco, doOutro, doMeu) => bhAssinaturaSit(cicloBhFunc(f, banco || {},
+        quit ? doOutro : doMeu, null, quit ? doMeu : doOutro, cargo)) === visto;
+    const [banco, doOutro] = await ler();
+    let meus = [];
+    const [id] = await DB.saveSe(path, [{ dados: reg }], lista => { meus = lista; return igual(banco, doOutro, lista); });
+    const [banco2, doOutro2] = await ler();
+    if (!igual(banco2, doOutro2, meus)) {
+        await DB.remove(path, id);
+        throw new Error('Outra pessoa alterou as horas ou pagou este ciclo ao mesmo tempo. Nada foi gravado. Recarregue a página e confira.');
+    }
+    return id;
+}
+
 function formQuitacaoBh(f, sit) {
     const fin = can('ver_financeiro');
     // Todo o ciclo em aberto quita de uma vez — não há seleção parcial: pagar só o excesso
@@ -1198,7 +1251,7 @@ function formQuitacaoBh(f, sit) {
         btnSave.innerHTML = '<span class="spinner"></span> Quitando...';
         try {
             const { anexos, removidos } = await anexoCtl.getAnexos();
-            await DB.save(PATHS.bancoHorasQuitacoes, null, {
+            await bhGravarPagamento(PATHS.bancoHorasQuitacoes, f, sit, {
                 funcionarioId: f.id,
                 cicloInicio: sit.inicio,
                 meses: r.sel,
@@ -1553,30 +1606,10 @@ function libImpedimento(f, data) {
 // se autocorrige em vez de acumular desvio.
 async function bhRecalcLiberacao(fid, mesRef) {
     if (!fid || !mesRef) return;
-    const total = (bhState.liberacoes || [])
+    const somar = async () => (await DB.getAll(PATHS.liberacoes))
         .filter(x => (x.mesRef || mesDe(x.data)) === mesRef)
         .reduce((s, x) => s + libMinutosDe(x, fid), 0);
-
-    const atual = bhState.banco[mesRef]?.[fid] || null;
-
-    if (!total) {
-        if (!atual) return;
-        // Linha que só existia por causa da liberação some junto: uma linha 00:00 ancoraria o
-        // ciclo de quem talvez nem tenha acordo de compensação.
-        if (!(Number(atual.extraMin) || 0) && !(Number(atual.atrasoMin) || 0) && !(Number(atual.parcialMin) || 0)) {
-            await DB.remove(`${PATHS.bancoHoras}/${mesRef}`, fid);
-            delete bhState.banco[mesRef][fid];
-            return;
-        }
-        const zerada = { ...atual, liberacaoMin: 0, lancadoEm: hoje() };
-        await DB.save(`${PATHS.bancoHoras}/${mesRef}`, fid, zerada);
-        bhState.banco[mesRef][fid] = zerada;
-        return;
-    }
-
-    const linha = { ...(atual || { extraMin: 0, atrasoMin: 0 }), liberacaoMin: total, lancadoEm: hoje() };
-    await DB.save(`${PATHS.bancoHoras}/${mesRef}`, fid, linha);
-    bhState.banco[mesRef] = { ...(bhState.banco[mesRef] || {}), [fid]: linha };
+    await bhGravarDerivado(mesRef, fid, 'liberacaoMin', somar);
 }
 
 // Aplica o recálculo a um conjunto de funcionários/meses de uma vez. Em paralelo porque uma
@@ -1585,6 +1618,44 @@ async function bhRecalcLiberacaoLote(fids, meses) {
     const tarefas = [];
     meses.forEach(mk => fids.forEach(fid => tarefas.push(bhRecalcLiberacao(fid, mk))));
     await Promise.all(tarefas);
+}
+
+// Conferência (só leitura): o que as liberações e ausências parciais somam × o que está no banco.
+async function bhConferirDerivados() {
+    try {
+        const [banco, liberacoes, parciais] = await Promise.all([
+            DB.getObj(PATHS.bancoHoras), DB.getAll(PATHS.liberacoes), DB.getAll(PATHS.ausenciasParciais)]);
+        const esp = {};
+        const soma = (mk, fid, c, v) => {
+            const l = ((esp[mk] = esp[mk] || {})[fid] = esp[mk][fid] || { liberacaoMin: 0, parcialMin: 0 });
+            l[c] += Number(v) || 0;
+        };
+        liberacoes.forEach(x => [...new Set((x.itens || []).map(i => i.funcionarioId))]
+            .forEach(fid => soma(x.mesRef || mesDe(x.data), fid, 'liberacaoMin', libMinutosDe(x, fid))));
+        parciais.filter(x => x.tratamento === TRAT_BANCO)
+            .forEach(x => soma(x.mesRef || mesDe(x.data), x.funcionarioId, 'parcialMin', apMinDe(x)));
+        Object.entries(banco || {}).forEach(([mk, ls]) => Object.keys(ls || {}).forEach(fid => soma(mk, fid, 'parcialMin', 0)));
+        const dif = [];
+        Object.keys(esp).sort().forEach(mk => Object.keys(esp[mk]).forEach(fid => ['liberacaoMin', 'parcialMin'].forEach(c => {
+            const b = Number(banco?.[mk]?.[fid]?.[c]) || 0;
+            if (b !== esp[mk][fid][c]) dif.push([mk, fid, c, esp[mk][fid][c], b]);
+        })));
+        const m = openModal({
+            title: 'Conferência do banco de horas',
+            size: 'modal-lg',
+            body: `<p class="muted" style="margin-bottom:12px">Somente leitura: nada é corrigido aqui. Compara a soma dos lançamentos com o que está gravado no banco de horas.</p>
+                ${dif.length ? `<div class="table-wrap"><div class="table-scroll"><table class="table">
+                    <thead><tr><th>Mês</th><th>Funcionário</th><th>Origem</th><th class="num">Lançado</th><th class="num">No banco</th></tr></thead>
+                    <tbody>${dif.map(([mk, fid, c, e, b]) => `<tr><td>${mesLabel(mk)}</td><td>${escapeHtml(lancFuncNome(fid))}</td>
+                        <td>${c === 'liberacaoMin' ? 'Liberação coletiva' : 'Ausência parcial'}</td><td class="num">${fmtHHMM(e)}</td><td class="num">${fmtHHMM(b)}</td></tr>`).join('')}</tbody>
+                </table></div></div>` : '<p><strong>Nenhuma diferença encontrada.</strong></p>'}`,
+            footer: '<button class="btn btn-secondary" data-cancel>Fechar</button>'
+        });
+        m.footer.querySelector('[data-cancel]').onclick = m.close;
+        return dif;
+    } catch (e) {
+        toast('Não foi possível conferir: ' + (e.message || e), 'error');
+    }
 }
 
 // Leva a via individual de cada alcançado para a ficha dele, na aba "Outro" de Documentos —
@@ -1601,7 +1672,6 @@ async function bhSincronizarDocumentosLiberacao(liberacaoId, itens, meta) {
         const f = lancState.funcionarios.find(y => y.id === it.funcionarioId);
         if (!f) continue;
         const anexos = anexosDe(it);
-        const outros = (f.documentos || []).filter(d => d.origemLiberacaoId !== liberacaoId);
         const novos = anexos.map((anexo, i) => ({
             tipo: 'Outro',
             nome: anexos.length > 1 ? `${nomeBase} (${i + 1}/${anexos.length})` : nomeBase,
@@ -1611,9 +1681,9 @@ async function bhSincronizarDocumentosLiberacao(liberacaoId, itens, meta) {
             origemLiberacaoId: liberacaoId
         }));
         // Nada a fazer se a pessoa não tinha nem passa a ter documento desta liberação.
-        if (!novos.length && outros.length === (f.documentos || []).length) continue;
-        const documentos = [...outros, ...novos];
-        await DB.save(PATHS.funcionarios, f.id, { documentos });
+        if (!novos.length && !(f.documentos || []).some(d => d.origemLiberacaoId === liberacaoId)) continue;
+        const documentos = await DB.txLista(PATHS.funcionarios, f.id, 'documentos', l =>
+            [...l.filter(d => d.origemLiberacaoId !== liberacaoId), ...novos]);
         f.documentos = documentos;
         const f2 = (typeof funcState !== 'undefined') && funcState.funcionarios.find(y => y.id === f.id);
         if (f2) f2.documentos = documentos;
@@ -1626,8 +1696,8 @@ async function bhLimparDocumentosLiberacao(liberacaoId, fids) {
     for (const fid of fids) {
         const f = lancState.funcionarios.find(y => y.id === fid);
         if (!f || !(f.documentos || []).some(d => d.origemLiberacaoId === liberacaoId)) continue;
-        const documentos = f.documentos.filter(d => d.origemLiberacaoId !== liberacaoId);
-        await DB.save(PATHS.funcionarios, fid, { documentos });
+        const documentos = await DB.txLista(PATHS.funcionarios, fid, 'documentos', l =>
+            l.filter(d => d.origemLiberacaoId !== liberacaoId));
         f.documentos = documentos;
         const f2 = (typeof funcState !== 'undefined') && funcState.funcionarios.find(y => y.id === fid);
         if (f2) f2.documentos = documentos;
@@ -1667,6 +1737,7 @@ function bhLiberacoes() {
             <div class="flex" style="flex-wrap:wrap;gap:8px">
                 ${bhFiltrosHtml('blUni', 'blCargo')}
                 <span class="badge badge-neutral">${visiveis.length} ${visiveis.length === 1 ? 'liberação' : 'liberações'} · ${totalPessoas} ${totalPessoas === 1 ? 'pessoa' : 'pessoas'} · ${fmtHHMM(totalMin)}</span>
+                <button class="btn btn-secondary" onclick="bhConferirDerivados()" title="Compara os lançamentos com o banco de horas (somente leitura)">${icon('check')} Conferir</button>
                 ${podeEditar ? `<button class="btn btn-primary" id="blNew">${icon('plus')} Publicar liberação</button>` : ''}
             </div>
         </div>
@@ -2466,6 +2537,14 @@ function formExtraBanco(x) {
         btnSave.disabled = true;
         btnSave.innerHTML = '<span class="spinner"></span> Salvando...';
         try {
+            // Mesma pessoa, data e horas já lançadas: pode ser duplicado, mas há casos legítimos.
+            const igual = (await DB.getAll(PATHS.extraBanco)).some(y => y.id !== x?.id
+                && y.funcionarioId === fid && y.data === data && Number(y.minutos) === min);
+            if (igual && !await confirmDialog({
+                title: 'Possível lançamento repetido',
+                message: `Já existe hora extra desta pessoa em <strong>${fmtDate(data)}</strong> com <strong>${fmtHHMM(min)}</strong>. Lançar outra?`,
+                confirmText: 'Lançar outra'
+            })) return;
             await DB.save(PATHS.extraBanco, x?.id || null, {
                 funcionarioId: fid,
                 data,
@@ -2670,7 +2749,7 @@ function formFechamentoBh(f, sit) {
         btnSave.innerHTML = '<span class="spinner"></span> Fechando...';
         try {
             const { anexos, removidos } = await anexoCtl.getAnexos();
-            await DB.save(PATHS.bancoHorasFechamentos, null, {
+            await bhGravarPagamento(PATHS.bancoHorasFechamentos, f, sit, {
                 funcionarioId: f.id,
                 cicloInicio: sit.inicio,
                 cicloFim: sit.fimMes,

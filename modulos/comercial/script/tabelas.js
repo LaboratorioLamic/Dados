@@ -93,21 +93,24 @@ const precoAtual = (cx, k) => editado(cx, k) ? rasc(cx.alvo)[k] : cx.salvo(k);
 async function carregarRascunho(alvo) {
   const u = usuarioAtual();
   if (_rascUsuario !== u.id) { _rascUsuario = u.id; _rascCarregado = {}; Object.keys(RASC).forEach(k => delete RASC[k]); }
-  if (_rascCarregado[alvo]) return false;
-  _rascCarregado[alvo] = true;
-  const v = await DB.ler(`rascunhos/${alvo}/${u.id}`) || {};
-  RASC[alvo] = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, x < 0 ? null : x]));
-  return Object.keys(v).length > 0;
+  // quem chega durante a leitura espera por ela
+  if (_rascCarregado[alvo]) { await _rascCarregado[alvo]; return false; }
+  const carga = _rascCarregado[alvo] = DB.ler(`rascunhos/${alvo}/${u.id}`).then(v => {
+    v ||= {};
+    RASC[alvo] = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, x < 0 ? null : x]));
+    return Object.keys(v).length > 0;
+  }, e => { delete _rascCarregado[alvo]; throw e; });
+  return carga;
 }
 
 // Exame já em proposta pendente do alvo: { id, para } | null (exceto: proposta a ignorar)
 function propPendente(alvo, k, exceto) {
   for (const [id, p] of Object.entries(ESTADO.propostas || {}))
-    if (p.status === 'pendente' && p.alvo === alvo && id !== exceto && p.itens?.[k]) return { id, para: p.itens[k].para ?? null };
+    if (p.status === 'pendente' && p.alvo === alvo && id !== exceto && p.itens?.[k]) return { id, para: p.itens[k].para ?? null, vig: p.itens[k].vig || '' };
   return null;
 }
 // Valor travado: mostra o que está proposto e abre a proposta
-const htmlTravaProposta = (pend, lab) => `<button type="button" class="pp-lock" title="Em proposta aguardando aprovação: clique para abrir (a alteração é feita na própria proposta)" onclick="event.stopPropagation();abrirProposta('${pend.id}')"><i class="fa-solid fa-hourglass-half"></i>${pend.para != null ? fmt(pend.para) : lab ? 'remover' : 'retirar'}</button>`;
+const htmlTravaProposta = (pend, lab) => `<button type="button" class="pp-lock" title="Em proposta aguardando aprovação: clique para abrir (a alteração é feita na própria proposta)" onclick="event.stopPropagation();abrirProposta('${pend.id}')"><i class="fa-solid fa-hourglass-half"></i>${pend.para != null ? fmt(pend.para) : lab ? 'remover' : 'retirar'}${vigFutura(pend.vig) ? ` · ${diaMes(pend.vig)}` : ''}</button>`;
 
 // v: número · null (retirar da tabela) · undefined (desfazer)
 // Devolve false sem alterar quando o exame já está em proposta pendente (só desfazer é aceito)
@@ -333,11 +336,12 @@ const FILTROS_GRADE = {
   dmax: { nome: 'Acima do desc. máximo', icone: 'fa-ban',          f: x => acimaDescMax(x.desc, x.descMax, x.descTol), cor: 'var(--red)' },
   dneg: { nome: 'Desconto negativo', icone: 'fa-arrow-trend-up',     f: x => x.desc != null && x.desc < -0.0005, cor: 'var(--red)' },
   hier: { nome: 'Quebra hierarquia', icone: 'fa-stairs',            f: x => x.hier.length > 0, cor: 'var(--amber)' },
+  ag:   { nome: 'Agendados',         icone: 'fa-calendar-day',       f: x => !!chipAgendado(grade.alvo, x.k), cor: '#3b82f6' },
   ed:   { nome: 'No rascunho',      icone: 'fa-pen',                 f: x => x.ed, cor: 'var(--cyan)' }
 };
 // Só há o que comparar se a tabela tem preços do Unilab importados (Particular: sempre)
 const temUnilabGrade = () => grade.alvo === 'particular' || !!ESTADO.tabelas[grade.alvo]?.sistema;
-const filtrosDe = cx => cx.base ? ['', 'r', 'a', 'x', 'div', 'funi', 'hier', 'ed'] : cx.lab ? ['', 'r', 'x', 'dneg', 'ed'] : ['tab', '', 'fora', 'r', 'x', 'div', 'funi', 'dref', 'dmax', 'dneg', 'hier', 'ed'];
+const filtrosDe = cx => cx.base ? ['', 'r', 'a', 'x', 'div', 'funi', 'hier', 'ag', 'ed'] : cx.lab ? ['', 'r', 'x', 'dneg', 'ag', 'ed'] : ['tab', '', 'fora', 'r', 'x', 'div', 'funi', 'dref', 'dmax', 'dneg', 'hier', 'ag', 'ed'];
 
 // Opções do popover de filtro: visão e alertas (o rascunho tem botão próprio), com a contagem da última grade desenhada
 function opcoesFiltroGrade(cx) {
@@ -345,7 +349,7 @@ function opcoesFiltroGrade(cx) {
   return filtrosDe(cx).filter(f => f !== 'ed').filter(f => cont[f] || f === grade.filtro || f === '' || f === 'tab').map(f => {
     const F = FILTROS_GRADE[f];
     return { valor: f, rotulo: f === 'r' && cx.base ? 'Abaixo do mínimo' : f === 'fora' && cx.lab ? 'Sem valor' : F.nome, icone: F.icone, cor: F.cor, qtd: cont[f] ?? null,
-      grupo: ['tab', '', 'fora'].includes(f) ? 'Exibir' : 'Alertas',
+      grupo: ['tab', '', 'fora', 'ag'].includes(f) ? 'Exibir' : 'Alertas',
       desc: f === 'dref' ? `Maior que o de referência (${cx.descTxt})` : f === 'dmax' ? `Maior que o máximo da tabela (${cx.dmaxTxt})` : f === 'dneg' ? `Preço acima de ${cx.ref?.nome || 'a referência'}` : '' };
   });
 }
@@ -366,7 +370,7 @@ function alternarFiltroRascunho() {
 function linhasGradeBase(cx) {
   const fs = valorPop('pop-grsetor');
   let exs = examesVisiveis().filter(e => e.ativo !== false);
-  if (!cx.todos) exs = examesVisiveis().filter(e => cx.salvo(e.id) != null || editado(cx, e.id));
+  if (!cx.todos) exs = examesVisiveis().filter(e => cx.salvo(e.id) != null || editado(cx, e.id) || chipAgendado(cx.alvo, e.id));
   return exs.filter(e => fs === '__sem' ? !ESTADO.setores[e.setorId] : !fs || e.setorId === fs)
     .filter(e => contem(e.mn + ' ' + e.descricao, grade.q))
     .map(e => linhaGrade(cx, e));
@@ -443,7 +447,7 @@ function htmlLinhaGrade(cx, x, edit) {
     ${cx.base ? `<td class="num muted">${c.sugerido ? fmt(c.sugerido) : '—'}</td>` : `<td class="num muted">${ref != null ? fmt(ref) : '—'}</td><td class="num col-opt ${dmax ? '' : 'muted'}" ${dmax ? `style="color:var(--red)" title="Acima do desconto máximo da tabela (${pct(x.descMax, 0)})"` : ''}>${desc != null ? pct(desc) : '—'}${dmax ? ' <i class="fa-solid fa-ban"></i>' : ''}</td>`}
     ${cx.lab ? '' : `<td class="num col-opt ${divg ? 'aviso' : 'muted'}">${sist != null ? fmt(sist) : '—'}${divg ? ' <i class="fa-solid fa-code-compare" title="Diferente do preço na tabela"></i>' : ''}</td>`}
     <td class="num">${x.pend ? htmlTravaProposta(x.pend, cx.lab) : `<div class="price-in ${ed ? 'on' : ''}"><span>R$</span><input type="number" step="0.01" min="0" value="${preco != null ? preco.toFixed(2) : ''}" placeholder="—" ${edit ? '' : 'disabled'}
-      oninput="editarPreco(this)" onchange="desenharChipsDepois()" onkeydown="teclaGrade(event)" onfocus="this.select()"></div><div class="delta">${delta}</div>`}</td>
+      oninput="editarPreco(this)" onchange="desenharChipsDepois()" onkeydown="teclaGrade(event)" onfocus="this.select()"></div><div class="delta">${delta}</div>`}${chipAgendado(cx.alvo, k) ? `<a href="#" title="Ver os agendados" onclick="event.stopPropagation();abrirAgendados();return false">${chipAgendado(cx.alvo, k)}</a>` : ''}</td>
     <td class="num" style="color:${c.status === 'r' ? 'var(--red)' : 'inherit'}">${c.margem != null ? pct(c.margem) : '—'}</td>
     <td>${tag}${x.hier.length ? ` <i class="fa-solid fa-stairs flag hier-flag" title="Quebra a hierarquia: ${esc(x.hier.map(textoQuebra).join(' · '))}"></i>` : ''}</td>
     <td class="acts">${acoes}</td></tr>`;

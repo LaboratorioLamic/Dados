@@ -1584,6 +1584,9 @@ function viewRecord(id) {
     document.getElementById('modal-view-record').classList.add('active');
 }
 
+// Agendamento como estava ao abrir o formulário (ver fbMesclarForm).
+let _regOrig = null;
+
 function editRecord(id) {
     if (!isCurrentUserAdmin() && !hasPerm('agendar') && !hasPerm('criar_agendamento')) {
         showNotification('Acesso negado: você não tem permissão para visualizar agendamentos.', 'error');
@@ -1641,6 +1644,7 @@ function editRecord(id) {
     if(!a) return;
     const p = patients.find(x=>x.id==a.patientId);
 
+    _regOrig = _fbClone(a);
     document.getElementById('reg-id').value = a.id;
     _toggleBtnAuditAgenda(true);
     document.getElementById('reg-patient-search').value = p ? `${p.cpf} - ${p.nome}` : '';
@@ -2119,7 +2123,10 @@ function addNewReason() {
 }
 
 function editReason(i) {
-    const newVal = prompt('Editar motivo:', cancelReasons[i]);
+    const antigo = cancelReasons[i];
+    const newVal = prompt('Editar motivo:', antigo);
+    i = cancelReasons.indexOf(antigo);
+    if (i < 0) return;
     if(newVal && newVal.trim()) {
         logAudit('Editado', 'sistema', 'motivos', 'Motivo de Perda', null,
             [{ field: 'Motivo', de: cancelReasons[i], para: newVal.trim() }]);
@@ -2129,9 +2136,11 @@ function editReason(i) {
 }
 
 function deleteReason(i) {
+    const motivo = cancelReasons[i];
     showConfirmDanger('Excluir este motivo definitivamente?', () => {
-        logAudit('Excluído', 'sistema', 'motivos', 'Motivo de Perda', cancelReasons[i]);
-        cancelReasons.splice(i, 1);
+        if (!cancelReasons.includes(motivo)) return;
+        logAudit('Excluído', 'sistema', 'motivos', 'Motivo de Perda', motivo);
+        cancelReasons = cancelReasons.filter(x => x !== motivo);
         saveAll(); renderCancelReasons(); showNotification('Motivo excluído', 'success');
     });
 }
@@ -2415,8 +2424,8 @@ function saveRecord(e) {
         return;
     }
 
-    const a = {
-        id: id ? Number(id) : Date.now(),
+    let a = {
+        id: id ? Number(id) : novoId(),
         patientId: Number(patId),
         vaccineId: Number(vId),
         data: dateVal,
@@ -2448,7 +2457,10 @@ function saveRecord(e) {
 
     const isNew = !id;
     const oldApp = isNew ? null : appointments.find(x => x.id == a.id);
-    aplicarPagoAgendamento(a, _regPago, oldApp);
+    if (!isNew && !oldApp) { showNotification('Este agendamento foi excluído por outra pessoa. Nada foi gravado.', 'error'); return; }
+    const _orig = !isNew && _regOrig && _regOrig.id == a.id ? _regOrig : oldApp;
+    aplicarPagoAgendamento(a, _regPago, _orig);
+    if (oldApp) a = fbMesclarForm(_orig, a, oldApp);
     if(id) appointments = appointments.map(x=>x.id==a.id?a:x); else appointments.push(a);
     const pat = patients.find(x => x.id == a.patientId);
     const vac = vaccines.find(x => x.id == a.vaccineId);

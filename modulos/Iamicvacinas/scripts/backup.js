@@ -117,6 +117,7 @@ async function doBackupUpload() {
         + `\n\nOs dados atuais do ImunoGest serão substituídos.`;
     if (!confirm(msg)) return limpar();
 
+    clearTimeout(_fbSaveTimer); _fbSaveTimer = null; _fbPendCols.clear();
     patients       = arr(d.patients);
     vaccines       = novosVaccines;
     appointments   = allAppointments.filter(a => vaccineIds.has(a.vaccineId));
@@ -142,6 +143,8 @@ async function doBackupUpload() {
     try {
         await db.ref().update(up);
     } catch (e) {
+        // Sem isto, o próximo salvar enviaria a importação que falhou.
+        _fbDescartar([...Object.keys(_fbCols), 'cancelReasons']);
         showNotification('Erro ao gravar a importação: ' + (e.message || e), 'error');
         return;
     }

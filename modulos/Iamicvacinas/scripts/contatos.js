@@ -40,7 +40,7 @@ function _logContatoAudit(action, contato, details) {
 
 function _createContactEntry(patientId, texto, tipo, agendadoPara) {
     const entry = {
-        id:          Date.now() + Math.floor(Math.random() * 1000),
+        id:          novoId(),
         patientId:   Number(patientId),
         autor:       (typeof currentUser !== 'undefined' && currentUser) ? (currentUser.nome || '').toUpperCase() : '',
         autorId:     (typeof currentUser !== 'undefined' && currentUser) ? currentUser.id : null,

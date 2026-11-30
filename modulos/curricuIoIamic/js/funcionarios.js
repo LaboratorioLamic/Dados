@@ -1013,8 +1013,8 @@ function fdBeneficios(f, cont) {
             const i = Number(b.dataset.del);
             const ben = funcState.beneficios.find(x => x.id === adesoes[i].beneficioId);
             if (await confirmDialog({ title: 'Remover benefício', message: `Remover <strong>${escapeHtml(ben?.nome || 'benefício')}</strong> de ${escapeHtml(f.nome)}?`, confirmText: 'Remover', danger: true })) {
-                const novos = adesoes.filter((_, idx) => idx !== i);
-                await DB.save(PATHS.funcionarios, f.id, { beneficios: novos });
+                const novos = await DB.txLista(PATHS.funcionarios, f.id, 'beneficios', l =>
+                    l.some(a => a.beneficioId === adesoes[i].beneficioId) ? l.filter(a => a.beneficioId !== adesoes[i].beneficioId) : null);
                 f.beneficios = novos;
                 toast('Benefício removido.');
                 fdBeneficios(f, cont);
@@ -1069,8 +1069,14 @@ function formBeneficioFunc(f, idx) {
     m.footer.querySelector('[data-save]').onclick = async () => {
         const dependentes = depsEl.value.split('\n').map(s => s.trim()).filter(Boolean);
         const novo = { beneficioId: sel.value, dependentes };
-        const novos = isEdit ? adesoes.map((a, i) => i === idx ? novo : a) : [...adesoes, novo];
-        await DB.save(PATHS.funcionarios, f.id, { beneficios: novos });
+        let novos;
+        try {
+            novos = await DB.txLista(PATHS.funcionarios, f.id, 'beneficios', l => {
+                const tem = l.some(a => a.beneficioId === novo.beneficioId);
+                if (isEdit) return tem ? l.map(a => a.beneficioId === novo.beneficioId ? novo : a) : null;
+                return tem ? null : [...l, novo];
+            });
+        } catch (e) { return toast(e.message, 'error'); }
         f.beneficios = novos;
         toast(isEdit ? 'Benefício atualizado.' : 'Benefício adicionado.');
         m.close();
@@ -1226,15 +1232,22 @@ function fdDocLista(f, box, tipo) {
     box.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
         const i = Number(b.dataset.del);
         if (await confirmDialog({ title: 'Excluir documento', message: `Excluir <strong>${escapeHtml(docs[i].nome || 'documento')}</strong>?${docs[i].anexo ? ' O anexo também será excluído.' : ''}`, confirmText: 'Excluir', danger: true })) {
+            // Primeiro a ficha, depois o arquivo: se falhar no meio, o documento não some.
+            const novos = await DB.txLista(PATHS.funcionarios, f.id, 'documentos', l => listaTrocar(l, docs[i], null));
             await excluirAnexoRemoto(docs[i].anexo);
-            const novos = docs.filter((_, idx) => idx !== i);
-            await DB.save(PATHS.funcionarios, f.id, { documentos: novos });
             f.documentos = novos;
             toast('Documento excluído.');
             const cont = document.querySelector('#fdContent');
             if (cont) fdDocumentos(f, cont);
         }
     });
+}
+
+// Troca (ou tira, com `novo` nulo) o item igual a `antigo`, onde quer que ele esteja na lista.
+function listaTrocar(lista, antigo, novo) {
+    const i = lista.findIndex(x => mesmoValor(x, antigo));
+    if (i < 0) return null;
+    return novo ? lista.map((x, j) => j === i ? novo : x) : lista.filter((_, j) => j !== i);
 }
 
 // `tipo` vem da sub-aba de onde o usuário clicou — não há select de tipo no form.
@@ -1292,8 +1305,8 @@ function formDocumento(f, idx, tipo) {
                 treinamentoId: ehCertificado ? (m.body.querySelector('#fdcTreino').value || null) : null,
                 anexo: anexos[0] || null
             };
-            const novos = isEdit ? docs.map((d, i) => i === idx ? novo : d) : [...docs, novo];
-            await DB.save(PATHS.funcionarios, f.id, { documentos: novos });
+            const novos = await DB.txLista(PATHS.funcionarios, f.id, 'documentos', l =>
+                isEdit ? listaTrocar(l, doc, novo) : [...l, novo]);
             await excluirAnexoRemoto(removidos);
             f.documentos = novos;
             toast(isEdit ? 'Documento atualizado.' : 'Documento adicionado.');
@@ -1971,6 +1984,9 @@ async function fdHistorico(f, cont) {
 // ---- Formulário da ficha ----
 function formFuncionario(f) {
     const isEdit = !!f;
+    // Ficha como estava ao abrir: ao salvar, só vai o que mudou nesta tela — uma promoção ou
+    // transferência feita por outra pessoa enquanto isso não é desfeita.
+    const original = f ? JSON.parse(JSON.stringify(f)) : null;
     if (!funcState.cargos.length || !funcState.unidades.length)
         return toast('Cadastre ao menos um cargo e uma unidade em Configurações antes.', 'info');
 
@@ -2516,7 +2532,13 @@ function formFuncionario(f) {
                 await db.ref(`${PATHS.funcionarios}/${o.id}/login`).remove(); o.login = null;
             }
         }
-        const id = await DB.save(PATHS.funcionarios, f?.id || null, data);
+        let id = f?.id || null;
+        try {
+            if (isEdit) {
+                const mud = await DB.saveMudancas(PATHS.funcionarios, id, data, original);
+                Object.keys(data).forEach(k => { if (!(k in mud)) delete data[k]; });
+            } else id = await DB.save(PATHS.funcionarios, null, data);
+        } catch (e) { return toast('Ficha NÃO gravada: ' + (e.message || e), 'error', 8000); }
         if (isEdit) Object.assign(funcState.funcionarios.find(x => x.id === f.id), data);
         else funcState.funcionarios.push({ id, ...data, beneficios: [] });
 

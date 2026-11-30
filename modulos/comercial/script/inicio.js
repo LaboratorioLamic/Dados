@@ -46,6 +46,8 @@ function sinoAbas() {
   const abas = [];
   if (pode('tabelas')) abas.push({ k: 'prop', nome: 'Propostas', icone: 'fa-stamp', n: sinoPendentes().length });
   if (pode('exames')) Object.entries(SINO_EXAMES).forEach(([k, x]) => abas.push({ k, nome: x.nome, icone: x.icone, n: sinoExames(k).length }));
+  // agendados: só consulta, não conta como pendência
+  if (pode('tabelas')) abas.push({ k: 'agenda', nome: 'Agendados', icone: 'fa-calendar-day', n: agendadosFuturos().length, info: true });
   return abas;
 }
 // Abas silenciadas por usuário (preferência deste navegador): não contam no sino nem no resumo
@@ -59,20 +61,20 @@ function alternarSinoMudo(k) {
   const pan = document.getElementById('sino-pan');
   if (pan) pan.innerHTML = sinoPainel();
 }
-const sinoTotal = () => { const m = sinoMudo(); return sinoAbas().filter(a => !m.has(a.k)).reduce((s, a) => s + a.n, 0); };
+const sinoTotal = () => { const m = sinoMudo(); return sinoAbas().filter(a => !a.info && !m.has(a.k)).reduce((s, a) => s + a.n, 0); };
 let _sinoAba = '';
 const SINO_MAX = 60;
 
 function sinoPainel() {
-  const m = sinoMudo(), abas = sinoAbas().map(a => ({ ...a, mudo: m.has(a.k) })), total = abas.filter(a => !a.mudo).reduce((s, a) => s + a.n, 0);
-  if (!abas.find(a => a.k === _sinoAba)) _sinoAba = (abas.find(a => a.n) || abas[0])?.k || '';
+  const m = sinoMudo(), abas = sinoAbas().map(a => ({ ...a, mudo: m.has(a.k) })), total = abas.filter(a => !a.mudo && !a.info).reduce((s, a) => s + a.n, 0);
+  if (!abas.find(a => a.k === _sinoAba)) _sinoAba = (abas.find(a => a.n && !a.info) || abas[0])?.k || '';
   return `
     <div class="sino-h"><span class="sino-ic"><i class="fa-solid fa-bell"></i></span>
-      <div><b>Notificações</b><span>${total ? abas.filter(a => a.n && !a.mudo).map(a => `${num(a.n, 0)} ${a.nome.toLowerCase()}`).join(' · ') : 'Nada pendente'}</span></div>
+      <div><b>Notificações</b><span>${total ? abas.filter(a => a.n && !a.mudo && !a.info).map(a => `${num(a.n, 0)} ${a.nome.toLowerCase()}`).join(' · ') : 'Nada pendente'}</span></div>
       <button class="pop-x" onclick="fecharSino()" title="Fechar"><i class="fa-solid fa-xmark"></i></button></div>
     ${abas.length > 1 ? `<div class="sino-abas">${abas.map(a => `<button class="${a.k === _sinoAba ? 'on' : ''}" onclick="_sinoAba='${a.k}';document.getElementById('sino-pan').innerHTML=sinoPainel()"><i class="fa-solid ${a.mudo ? 'fa-bell-slash' : a.icone}"></i>${a.nome}${a.n ? `<b class="${a.mudo ? 'mudo' : ''}">${a.n > 99 ? '99+' : a.n}</b>` : ''}</button>`).join('')}</div>` : ''}
-    ${_sinoAba ? `<div class="sino-mudo"><span><i class="fa-solid ${m.has(_sinoAba) ? 'fa-bell-slash' : 'fa-bell'}"></i>Notificar ${esc(abas.find(a => a.k === _sinoAba)?.nome.toLowerCase() || '')}</span>${chave(!m.has(_sinoAba), `alternarSinoMudo('${_sinoAba}')`)}</div>` : ''}
-    ${_sinoAba === 'prop' ? sinoPainelPropostas() : _sinoAba ? sinoPainelExames(_sinoAba) : ''}`;
+    ${_sinoAba && _sinoAba !== 'agenda' ? `<div class="sino-mudo"><span><i class="fa-solid ${m.has(_sinoAba) ? 'fa-bell-slash' : 'fa-bell'}"></i>Notificar ${esc(abas.find(a => a.k === _sinoAba)?.nome.toLowerCase() || '')}</span>${chave(!m.has(_sinoAba), `alternarSinoMudo('${_sinoAba}')`)}</div>` : ''}
+    ${_sinoAba === 'prop' ? sinoPainelPropostas() : _sinoAba === 'agenda' ? sinoPainelAgendados() : _sinoAba ? sinoPainelExames(_sinoAba) : ''}`;
 }
 
 function sinoPainelExames(k) {

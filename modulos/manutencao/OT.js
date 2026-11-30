@@ -19,17 +19,67 @@ let otState = {
 // Flag: true após o Firebase responder pela primeira vez para OT
 let _otFirebaseReady = false;
 
-function otSave() {
+// Grava só o que mudou desde a última leitura, mesclado com o que está no banco
+// (outra pessoa pode ter gravado outra OT, subtarefa ou publicação). Retorna true/false.
+let _otBase = { ordens: [], publicacoes: [], catalogos: {} };   // última versão recebida do banco
+const _otPend = new Set();                                      // alterações enviadas e ainda não confirmadas
+const _otCopia = x => JSON.parse(JSON.stringify(x));
+const _otLista = v => (Array.isArray(v) ? v : (v && typeof v === 'object' ? Object.values(v) : [])).filter(Boolean);
+function _otNormal(d) { return { ordens: _otLista(d?.ordens), publicacoes: _otLista(d?.publicacoes), catalogos: d?.catalogos || {} }; }
+function _otMesclar(base, local, cur) {
+  const out = { ...(cur || {}) }, n = _otNormal(cur);
+  out.ordens = window.dbMesclar(base.ordens, local.ordens, n.ordens);
+  out.publicacoes = window.dbMesclar(base.publicacoes, local.publicacoes, n.publicacoes);
+  out.catalogos = window.dbMesclar(base.catalogos, local.catalogos, n.catalogos, 'tudo');
+  return out;
+}
+// Número repetido (duas OTs criadas juntas) ou já usado por OT excluída: a nova recebe o próximo
+function _otNumerarNovas(d, novas, cur) {
+  const seq = { ...(cur?.seq || {}) };
+  const re = /^OT-(\d{4})-(\d+)$/;
+  _otLista(d.ordens).forEach(o => { const m = !novas.has(o.id) && re.exec(o.numero || ''); if (m) seq[m[1]] = Math.max(seq[m[1]] || 0, Number(m[2])); });
+  const antigas = new Map(_otNormal(cur).ordens.map(o => [o.id, o]));
+  d.ordens = d.ordens.map(o => {
+    if (novas.has(o.id) && antigas.has(o.id)) return { ...o, numero: antigas.get(o.id).numero || o.numero };   // já gravada: mantém o número dela
+    const m = novas.has(o.id) && !antigas.has(o.id) && re.exec(o.numero || '');
+    if (!m) return o;
+    const n = Math.max(Number(m[2]), (seq[m[1]] || 0) + 1);
+    seq[m[1]] = n;
+    return { ...o, numero: `OT-${m[1]}-${String(n).padStart(3, '0')}` };
+  });
+  if (Object.keys(seq).length) d.seq = seq;
+  return d;
+}
+async function otSave() {
   // Só salva após o Firebase ter respondido ao menos uma vez
-  if (_otFirebaseReady) {
-    window.dbSave(OT_KEY, otState);
-  }
+  if (!_otFirebaseReady) return false;
+  const base = _otBase, local = _otCopia({ ordens: otState.ordens, publicacoes: otState.publicacoes, catalogos: otState.catalogos });
+  const idsBase = new Set(base.ordens.map(o => o.id));
+  const novas = new Set(local.ordens.filter(o => !idsBase.has(o.id)).map(o => o.id));
+  const p = { base, local };
+  _otPend.add(p);
+  const res = await window.dbMutar(OT_KEY, cur => _otNumerarNovas(_otMesclar(base, local, cur), novas, cur));
+  _otPend.delete(p);
+  if (res.ok) { _otReceber(res.valor); return true; }
+  // não gravou: volta ao que está no banco
+  _otReceber({ ..._otBase, seq: otState.seq });
+  showToast('Falha ao salvar a OT: a alteração NÃO foi gravada. Tente novamente.', 'error');
+  _otRenderView_mode();
+  return false;
+}
+// Aplica os dados do banco e repõe por cima o que ainda está sendo gravado
+function _otReceber(data) {
+  _otBase = _otCopia(_otNormal(data));
+  let d = { ..._otCopia(_otBase), seq: data?.seq };
+  _otPend.forEach(p => { d = _otMesclar(p.base, p.local, d); });
+  _applyOtData(_otCopia(d));
 }
 
 function _applyOtData(d) {
   if (!d || typeof d !== 'object') return;
-  if (Array.isArray(d.ordens))      otState.ordens      = d.ordens;
-  if (Array.isArray(d.publicacoes)) otState.publicacoes = d.publicacoes;
+  otState.ordens      = _otLista(d.ordens);
+  otState.publicacoes = _otLista(d.publicacoes);
+  otState.seq         = d.seq || {};
   if (d.catalogos && typeof d.catalogos === 'object') {
     const c = d.catalogos;
     if (Array.isArray(c.tiposFalha))   otState.catalogos.tiposFalha   = c.tiposFalha;
@@ -44,7 +94,7 @@ function otLoad() {
     window.dbListen(OT_KEY, (data) => {
       const firstLoad = !_otFirebaseReady;
       _otFirebaseReady = true;
-      _applyOtData(data);
+      _otReceber(data);
       _otSincronizarRefsAtivos();
       // Atualiza a view OT se estiver visível
       _otRenderView_mode();
@@ -129,6 +179,8 @@ let _otFormId        = null; // null = nova OT, string = editar
 let _otFromAtivoView = false; // true quando form foi aberto via otOpenFormForAtivo
 let _otViewId    = null; // OT aberta na view
 let _otSubTemp   = [];   // subtarefas em edição
+let _otFormOrig  = null; // cópia da OT quando o formulário foi aberto
+let _otSalvando  = false;
 let _otAtivoIdx  = null; // ativo principal do form (= _otAtivoIdxs[0])
 let _otAtivoIdxs = [];   // todos os ativos vinculados no form
 let _otOcorrenciaIds = []; // ocorrências vinculadas no form
@@ -225,7 +277,8 @@ function _otReavaliarPausaAtivos(otId) {
 // ── NÚMERO SEQUENCIAL ─────────────────────────────────────────
 function _otNextNum() {
   const year = new Date().getFullYear();
-  const seq = otState.ordens.filter(o => o.numero && o.numero.startsWith(`OT-${year}-`)).length + 1;
+  const usados = otState.ordens.map(o => (o.numero || '').startsWith(`OT-${year}-`) ? Number(o.numero.slice(8)) || 0 : 0);
+  const seq = Math.max(0, Number(otState.seq?.[year]) || 0, ...usados) + 1;   // conferido de novo ao gravar
   return `OT-${year}-${String(seq).padStart(3, '0')}`;
 }
 
@@ -1159,6 +1212,14 @@ function _otSetStatus(otId, newStatus, pubTipo, texto) {
 }
 
 // ── EXCLUIR OT ────────────────────────────────────────────────
+// Cópia do que será excluído (nó próprio). Só exclui se a cópia for gravada.
+const OT_EXCL_KEY = 'gestao-ot-exclusoes-v1';
+async function _otGuardarExclusao(dados) {
+  const s = typeof currentSession !== 'undefined' ? currentSession : null;
+  const ok = await window.dbUpdate({ [`${OT_EXCL_KEY}/${_otUid()}`]: { ...dados, em: new Date().toISOString(), porId: s?.userId || null, porNome: s?.nomeCompleto || s?.username || '' } });
+  if (!ok) showToast('Não foi possível guardar a cópia. Nada foi excluído.', 'error');
+  return ok;
+}
 let _otDeleteId = null;
 function otOpenDeleteConfirm(id) {
   if (typeof authHasPermission === 'function' && !authHasPermission('ot.excluirOT')) {
@@ -1176,15 +1237,21 @@ function otOpenDeleteConfirm(id) {
   if (input) input.value = '';
   otOpenModal('modal-ot-delete');
 }
-function otConfirmDelete() {
-  const o = otState.ordens.find(x => x.id === _otDeleteId);
-  if (!o) return;
+async function otConfirmDelete() {
+  const delId = _otDeleteId;
+  const o = otState.ordens.find(x => x.id === delId);
+  if (!o || _otSalvando) return;
   const input = document.getElementById('ot-delete-confirm-input')?.value.trim();
   if (input !== o.titulo) { showToast('O título digitado não corresponde.', 'error'); return; }
-  otState.ordens = otState.ordens.filter(x => x.id !== _otDeleteId);
-  otState.publicacoes = otState.publicacoes.filter(p => p.otId !== _otDeleteId);
-  otSave();
-  _otReavaliarPausaAtivos(_otDeleteId);
+  _otSalvando = true;
+  try {
+    if (!await _otGuardarExclusao({ tipo: 'ot', numero: o.numero || '', ordem: o, publicacoes: otState.publicacoes.filter(p => p.otId === delId) })) return;
+    otState.ordens = otState.ordens.filter(x => x.id !== delId);
+    otState.publicacoes = otState.publicacoes.filter(p => p.otId !== delId);
+    if (!await otSave()) return;
+    if (otState.ordens.some(x => x.id === delId)) { showToast('A OT foi alterada por outra pessoa e não foi excluída. Confira e tente de novo.', 'error'); return; }
+  } finally { _otSalvando = false; }
+  _otReavaliarPausaAtivos(delId);
   otCloseModal('modal-ot-delete');
   otCloseModal('modal-ot-view');
   _otRenderView_mode();
@@ -1388,6 +1455,7 @@ function otOpenForm(id) {
   _otFSetEmpresaResp(o?.empresa || '', o?.respEmpresa || '');
 
   // Subtarefas
+  _otFormOrig = o ? _otCopia(o) : null;
   _otSubTemp = o?.subtarefas ? JSON.parse(JSON.stringify(o.subtarefas)) : [];
 
   // Catalogs selects — populados ANTES de setar os valores dos campos de falha
@@ -1715,6 +1783,7 @@ function _otRenderSubList() {
 
 function otToggleSub(i) {
   if (!_otSubTemp[i]) return;
+  _otSubGuardarConclusao(_otSubTemp[i]);
   _otSubTemp[i].concluida = !_otSubTemp[i].concluida;
   if (_otSubTemp[i].concluida) {
     const sess = typeof currentSession !== 'undefined' ? currentSession : null;
@@ -1769,7 +1838,8 @@ function otLoadSubTemplate() {
 }
 
 // ── SALVAR OT ─────────────────────────────────────────────────
-function otSaveForm() {
+async function otSaveForm() {
+  if (_otSalvando) return;
   const titulo = document.getElementById('ot-f-titulo')?.value.trim();
   if (!titulo) { showToast('Informe o título da OT.', 'error'); otSwitchFormTab('dados'); return; }
   const tipo = document.getElementById('ot-f-tipo')?.value;
@@ -1807,8 +1877,7 @@ function otSaveForm() {
     // Editar existente
     const idx = otState.ordens.findIndex(x => x.id === _otFormId);
     if (idx < 0) return;
-    const cur = otState.ordens[idx];
-    Object.assign(otState.ordens[idx], {
+    const patch = {
       tipo, titulo,
       descricao:  document.getElementById('ot-f-descricao')?.value.trim()  || '',
       severidade: document.getElementById('ot-f-severidade')?.value || 'media',
@@ -1839,7 +1908,10 @@ function otSaveForm() {
       tipoDano:    ativoFalhou ? (document.getElementById('ot-f-dano')?.value        || '') : '',
       subtarefas:  _otSubTemp.slice(),
       atualizadoEm: now,
-    });
+    };
+    // Só o que foi mexido neste formulário: o resto fica como está agora (outra pessoa pode ter alterado)
+    const orig = _otFormOrig?.id === _otFormId ? _otFormOrig : {};
+    otState.ordens[idx] = window.dbMesclar(Object.fromEntries(Object.keys(patch).map(k => [k, orig[k] ?? (patch[k] === '' || patch[k] === false ? patch[k] : undefined)])), patch, otState.ordens[idx]);
   } else {
     // Nova OT
     const statusInicial = 'pendente';
@@ -1891,11 +1963,15 @@ function otSaveForm() {
     });
   }
 
+  // Grava a OT primeiro; a tela só fecha com a gravação confirmada
+  const formId = _otFormId, otId = formId || otState.ordens[otState.ordens.length - 1]?.id;
+  _otSalvando = true;
+  try { if (!await otSave()) return; } finally { _otSalvando = false; }
+
   // Se causou parada, aplica status em_pausa em todos os ativos da OT
-  if (causouParada && _otAtivoIdxs.length && typeof state !== 'undefined') {
-    const otId = _otFormId || otState.ordens[otState.ordens.length - 1]?.id;
-    _otAtivoIdxs.forEach(i => {
-      const ativo = state.ativos[i];
+  if (causouParada && _ativoIdsForm.length && typeof state !== 'undefined') {
+    _ativoIdsForm.forEach(aid => {
+      const ativo = state.ativos[_ativoIdxById(aid)];
       if (!ativo) return;
       ativo.statusUso = 'em_pausa';
       ativo.pausaOTs  = Array.from(new Set([...(ativo.pausaOTs || []), otId]));
@@ -1905,14 +1981,13 @@ function otSaveForm() {
 
   const _wasFromAtivoView = _otFromAtivoView;
   _otFromAtivoView = false;
-  otSave();
   // Vincula à ocorrência de origem ou gera a ocorrência quando o ativo falhou
-  const _otSalva = _otFormId ? otState.ordens.find(x => x.id === _otFormId) : otState.ordens[otState.ordens.length - 1];
+  const _otSalva = otState.ordens.find(x => x.id === otId);
   if (typeof ocAposSalvarOT === 'function') ocAposSalvarOT(_otSalva, _ocsAnteriores);
   otCloseModal('modal-ot-form');
   _otRenderKanban();
   if (_wasFromAtivoView && typeof window._renderAtivoOTs === 'function') window._renderAtivoOTs();
-  showToast(_otFormId ? 'OT atualizada.' : 'OT criada com sucesso!', 'success');
+  showToast(formId ? 'OT atualizada.' : 'OT criada com sucesso!', 'success');
 }
 
 // ── VIEW DA OT ────────────────────────────────────────────────
@@ -2357,6 +2432,7 @@ function otSelecionarTodasSubs(otId) {
   if (todasConcluidas) {
     // Desmarcar todas
     o.subtarefas.forEach(s => {
+      _otSubGuardarConclusao(s);
       s.concluida = false;
       s.comentario = null;
       s.concluidoPorId = s.concluidoPorNome = s.concluidoEm = null;
@@ -2431,6 +2507,7 @@ function otViewToggleSubClick(otId, i, subViewId) {
   // Sem comentário obrigatório: salva o que estiver digitado (se houver) e conclui normalmente
   // Ao desconcluir, limpa o comentário também
   if (s.concluida) {
+    _otSubGuardarConclusao(s);
     s.comentario = null;
   } else {
     const txt = document.getElementById(subViewId + '-txt');
@@ -2460,6 +2537,14 @@ function otViewToggleSub(otId, i) {
   _otRenderView(otState.ordens[idx]);
   // restore previously active tab
   otSwitchViewTab(currentTab);
+}
+
+// Reabrir subtarefa: a conclusão anterior fica no histórico dela
+function _otSubGuardarConclusao(s) {
+  if (!s?.concluida) return;
+  const u = typeof currentSession !== 'undefined' ? currentSession : null;
+  s.historico = [..._otLista(s.historico), { id: _otUid(), concluidoPorId: s.concluidoPorId || null, concluidoPorNome: s.concluidoPorNome || null, concluidoEm: s.concluidoEm || null,
+    comentario: s.comentario || null, reabertoEm: new Date().toISOString(), reabertoPorNome: u?.nomeCompleto || null }];
 }
 
 // ── PUBLICAÇÃO DA OT ──────────────────────────────────────────
@@ -2588,7 +2673,8 @@ function _otRenderPubAnexos() {
     </div>`).join('');
 }
 
-function otConfirmPub() {
+async function otConfirmPub() {
+  if (_otSalvando) return;
   if (typeof _uploadsInProgress !== 'undefined' && _uploadsInProgress['ot-pub']) {
     showToast('Aguarde o término do envio do arquivo.', 'info'); return;
   }
@@ -2614,7 +2700,8 @@ function otConfirmPub() {
         anexos: _otPubAnexos.slice(),
         editadoEm: new Date().toISOString(),
       };
-      otSave();
+      _otSalvando = true;
+      try { if (!await otSave()) return; } finally { _otSalvando = false; }
       otCloseModal('modal-ot-pub');
       if (typeof resetUploadZone === 'function') resetUploadZone('ot-pub');
       _otPubAnexos = [];
@@ -2635,7 +2722,8 @@ function otConfirmPub() {
     statusAntes: null, statusDepois: null,
   };
   otState.publicacoes.push(pub);
-  otSave();
+  _otSalvando = true;
+  try { if (!await otSave()) return; } finally { _otSalvando = false; }
   otCloseModal('modal-ot-pub');
   if (typeof resetUploadZone === 'function') resetUploadZone('ot-pub');
   _otPubAnexos = [];
@@ -2657,10 +2745,17 @@ function otOpenDeletePub(pubId) {
   _otDeletePubId = pubId;
   otOpenModal('modal-ot-delete-pub');
 }
-function otConfirmDeletePub() {
-  if (!_otDeletePubId) return;
-  otState.publicacoes = otState.publicacoes.filter(p => p.id !== _otDeletePubId);
-  otSave();
+async function otConfirmDeletePub() {
+  const pubId = _otDeletePubId;
+  if (!pubId || _otSalvando) return;
+  _otSalvando = true;
+  try {
+    const pub = otState.publicacoes.find(p => p.id === pubId);
+    if (pub && !await _otGuardarExclusao({ tipo: 'publicacao', otId: pub.otId || '', publicacao: pub })) return;
+    otState.publicacoes = otState.publicacoes.filter(p => p.id !== pubId);
+    if (!await otSave()) return;
+    if (otState.publicacoes.some(p => p.id === pubId)) { showToast('A publicação foi alterada por outra pessoa e não foi excluída.', 'error'); return; }
+  } finally { _otSalvando = false; }
   otCloseModal('modal-ot-delete-pub');
   otCloseModal('modal-ot-pub-view');
   const currentTab = document.querySelector('#modal-ot-view .ot-modal-tab-btn.active')?.dataset.tab || 'publicacoes';

@@ -551,7 +551,7 @@ tr.vlin.vsel td { background: var(--cyan-light); }
 .sino-h span { font-size: 11.5px; color: var(--text-muted); }
 .sino-ic { width: 34px; height: 34px; border-radius: 9px; background: var(--amber); color: #fff !important; font-size: 14px !important; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
 .sino-chips { padding: 10px 12px 2px; }
-.sino-abas { display: flex; gap: 2px; padding: 6px 8px 0; border-bottom: 1px solid var(--border); }
+.sino-abas { display: flex; flex-wrap: wrap; gap: 2px; padding: 6px 8px 0; border-bottom: 1px solid var(--border); }
 .sino-abas button { flex: 1 0 auto; border: 0; background: none; color: var(--text-muted); font-size: 12px; font-weight: 600; padding: 8px 6px 9px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap; transition: var(--t); }
 .sino-abas button:hover { color: var(--text-primary); }
 .sino-abas button.on { color: var(--cyan); border-bottom-color: var(--cyan); }
@@ -844,3 +844,16 @@ tr.vlin.vsel td { background: var(--cyan-light); }
 .pp-sint .pp-sc:hover { text-decoration: underline; }
 .pp-tab .pp-ex .rx-ck { font-size: 14px; vertical-align: -1px; margin: 0 6px 0 0; }
 .pp-tab .pp-ex .rx-ck:not(.on) { color: var(--text-muted); opacity: .7; }
+
+/* Vigência dos preços */
+.vig-chip { display: inline-flex; align-items: center; gap: 5px; padding: 1px 7px; border-radius: 9px; font-size: 11px; font-weight: 600; white-space: nowrap; color: #3b82f6; background: color-mix(in srgb, #3b82f6 12%, transparent); }
+.vig-chip i { font-size: 10px; }
+.vig-chip.venc { color: var(--amber); background: var(--amber-bg); }
+.vig-sel input[type=date], .vig-ac input[type=date] { border: 1px solid var(--border); border-radius: 9px; background: var(--bg-soft); color: var(--text-primary); padding: 5px 8px; font: inherit; font-size: 12px; }
+.vig-sel input.on { border-color: var(--cyan); }
+.vig-ac { display: flex; align-items: center; gap: 8px; margin-top: 6px; flex-wrap: wrap; }
+.vig-it { display: inline-flex; align-items: center; gap: 4px; vertical-align: middle; }
+.vig-herda { font-size: 11px; color: var(--text-muted); }
+.vig-bt { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--text-muted); font-size: 11px; cursor: pointer; overflow: hidden; }
+.vig-bt:hover { color: #3b82f6; background: var(--bg-soft); }
+.vig-bt input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }

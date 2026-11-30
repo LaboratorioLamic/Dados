@@ -197,7 +197,8 @@ function syncAppointmentMovement(appointment) {
 
     const lote = vaccineLots.find(l => l.id == loteId);
     stockMovements.push({
-        id: Date.now(),
+        // Id derivado do agendamento: uma única movimentação por card, mesmo com duas abas.
+        id: Number(id) ? -Math.abs(Number(id)) : novoId(),
         appointmentId: id,
         loteId: Number(loteId),
         vaccineId: lote ? Number(lote.vaccineId) : (vaccineId ? Number(vaccineId) : null),
@@ -748,12 +749,12 @@ function salvarFabLote() {
     const custoUnit = (typeof canSeeCusto === 'function' && canSeeCusto()) ? parseCusto(document.getElementById('fab-lote-custo').value) : null;
     if (!numero || !validade) { showNotification('Preencha número e validade.', 'error'); return; }
     if (custoUnit != null && custoUnit < 0) { showNotification('O custo unitário não pode ser negativo.', 'error'); return; }
-    const newId = Date.now();
+    const newId = novoId();
     const novoLote = { id: newId, vaccineId, numero, fabricante, fabricanteNome, validade, status: 'aberto', fornecedor, nota };
     if (custoUnit != null) novoLote.custoUnit = custoUnit;
     vaccineLots.push(novoLote);
     if (qtd > 0) {
-        stockMovements.push({ id: Date.now() + 1, loteId: newId, vaccineId: vaccineId, tipo: 'entrada', qtd: qtd, motivo: 'Cadastro inicial', descarte: false, data: new Date().toISOString(), usuario: currentUser ? currentUser.nome : '—' });
+        stockMovements.push({ id: novoId(), loteId: newId, vaccineId: vaccineId, tipo: 'entrada', qtd: qtd, motivo: 'Cadastro inicial', descarte: false, data: new Date().toISOString(), usuario: currentUser ? currentUser.nome : '—' });
     }
     const v = vaccines.find(x => x.id == vaccineId);
     logAudit('Criado', 'lote', String(vaccineId), `Lote ${numero}`, `Vacina: ${v ? v.nome : vaccineId} | Validade: ${validade} | Qtd: ${qtd}${fabricanteNome ? ' | Fabricante: ' + fabricanteNome : ''}${fornecedor ? ' | Fornecedor: ' + fornecedor : ''}${nota ? ' | NF: ' + nota : ''}${custoUnit != null ? ' | Custo unitário: ' + fmtCusto(custoUnit) : ''}`);
@@ -1039,7 +1040,7 @@ function confirmMovimentacao(e) {
     }
 
     const mov = {
-        id: Date.now(),
+        id: novoId(),
         loteId: Number(loteId),
         vaccineId: lote ? Number(lote.vaccineId) : null,
         tipo: _movPendingTipo,

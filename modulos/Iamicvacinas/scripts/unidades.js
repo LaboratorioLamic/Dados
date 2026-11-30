@@ -226,7 +226,7 @@ function saveUnidade(e) {
         }
         showNotification('Unidade atualizada com sucesso!', 'success');
     } else {
-        const nova = { id: Date.now(), nome, ativo: true, endereco };
+        const nova = { id: novoId(), nome, ativo: true, endereco };
         unidades.push(nova);
         logAudit('Criado', 'unidade', nova.id, nome, unidadeEnderecoResumo(nova) || null);
         showNotification('Unidade cadastrada com sucesso!', 'success');

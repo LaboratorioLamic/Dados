@@ -1876,7 +1876,9 @@ async function renderLancFolha() {
         if (btn) btn.onclick = async () => {
             const obj = {};
             eleg.forEach(f => obj[f.id] = prefillLinha(f));
-            await DB.set(`${PATHS.folha}/${key}`, obj);
+            // Só gera se o mês ainda está vazio no banco: outra pessoa pode já ter gerado e editado.
+            const r = await DB.tx(`${PATHS.folha}/${key}`, cur => cur ? undefined : obj);
+            if (!r.ok) { toast('A folha deste mês já foi gerada por outra pessoa. Nada foi alterado.', 'info'); return renderLancTab(); }
             toast(`Folha de ${MESES_FULL[mes]} gerada com ${eleg.length} funcionário(s).`);
             renderLancTab();
         };
@@ -2397,7 +2399,7 @@ async function renderLancFolha() {
 
     const btnSync = cont.querySelector('#lfSync');
     if (btnSync) btnSync.onclick = async () => {
-        for (const f of faltantes) await DB.save(`${PATHS.folha}/${key}`, f.id, prefillLinha(f));
+        for (const f of faltantes) await DB.tx(`${PATHS.folha}/${key}/${f.id}`, cur => cur ? undefined : prefillLinha(f));
         toast(`${faltantes.length} funcionário(s) incluído(s).`);
         renderLancTab();
     };
@@ -2493,7 +2495,12 @@ async function renderLancFolha() {
                             setTimeout(() => inssVal.classList.remove('cell-flash'), 600);
                         }
                     }
-                    await DB.save(`${PATHS.folha}/${key}`, fid, patch);
+                    try {
+                        await DB.save(`${PATHS.folha}/${key}`, fid, patch);
+                    } catch (e) {
+                        toast('NÃO gravado: ' + (e.message || e), 'error', 8000);
+                        return renderLancTab();
+                    }
                     tr.querySelector('[data-total]').textContent = fmtBRL(totalLinha(dados[fid]));
                     recalcTotais();
                 });
@@ -2533,12 +2540,19 @@ async function renderLancFolha() {
 }
 
 // ---- Ações de reset/apagar da folha mensal ----
+// Cópia do mês como está no banco, baixada antes de apagar ou recalcular tudo.
+async function folhaBaixarCopia(key) {
+    const atual = await DB.getObj(`${PATHS.folha}/${key}`);
+    if (atual) baixarJson(`folha-${key}-antes-${Date.now()}.json`, { path: `${PATHS.folha}/${key}`, dados: atual });
+}
+
 async function apagarFolhaMes(ano, mes, key) {
     if (await confirmDialog({
         title: 'Apagar folha do mês',
         message: `Apagar <strong>toda</strong> a folha de <strong>${MESES_FULL[mes]} ${ano}</strong>? Todos os lançamentos deste mês serão removidos. Você poderá gerá-la novamente depois.`,
         confirmText: 'Apagar folha', danger: true
     })) {
+        await folhaBaixarCopia(key);
         await DB.set(`${PATHS.folha}/${key}`, null);
         toast(`Folha de ${MESES_FULL[mes]} apagada.`);
         renderLancTab();
@@ -2554,6 +2568,7 @@ async function resetFolhaTudo(ano, mes, key) {
         const eleg = elegiveisNoMes(ano, mes);
         const obj = {};
         eleg.forEach(f => obj[f.id] = prefillLinha(f));
+        await folhaBaixarCopia(key);
         await DB.set(`${PATHS.folha}/${key}`, obj);
         toast('Folha recalculada pelos cadastros.');
         renderLancTab();

@@ -406,7 +406,10 @@ async function _cqLancCarregarHistoricos() {
     lanc.carregando.add(t.id);
     _cqGradeAtualizarLinha(t);
     try { lanc.hist[t.id] = await cqHistoricoTeste(lanc.u, t, antesDe); }
-    catch (e) { lanc.hist[t.id] = []; console.error('[cq] histórico', e); }
+    catch (e) {   // sem histórico a avaliação seria falsa: fica em "carregando" e o salvar relê
+      console.error('[cq] histórico', e);
+      showToast(`Falha ao ler o histórico de ${_cqNomeTeste(t)}: regras entre corridas ainda não avaliadas.`, 'error');
+    }
     lanc.carregando.delete(t.id);
     if (_cqLanc === lanc) _cqGradeAtualizarLinha(t);
   }));
@@ -1366,6 +1369,9 @@ async function cqLancSalvar() {
     if (lanc.ciclo && typeof _cqEsterVazio === 'function') _cqLanc.ciclo = _cqEsterVazio(lanc.ciclo.programaId);   // mantém o programa
     cqRender();
     if (pend || repet) cqAbrirCorrida(mes, ck);
+  } catch (err) {
+    console.error('[cq-lancamento.js] cqLancSalvar:', err);
+    showToast(gravou ? 'Corrida salva, mas houve erro ao atualizar a tela. Recarregue a página.' : 'Falha ao ler o histórico ou gravar a corrida. Nada foi salvo; tente novamente.', 'error');
   } finally {
     // Corrida não gravada: libera o lote da carga reservado
     if (reservaLote && !gravou) await window.dbUpdate({ [reservaLote]: null });
@@ -1621,28 +1627,41 @@ async function cqLiberarAceitos() {
   const c = await cqCarregarCorrida(ctx.u, ctx.mes, ctx.key);
   if (c?.flags?.verificacao) { showToast('Corrida de verificação: avalie cada teste com comentário.', 'error'); return; }
   const ids = Object.keys(c?.testes || {}).filter(t => !c.testes[t].naoRealizado && !c.testes[t].decisao && c.testes[t].avaliacao?.status === 'aceito');
-  for (const t of ids) await _cqAplicarDecisao(ctx, t, 'liberado', '', { semRender: true });
+  let n = 0;
+  for (const t of ids) if (await _cqAplicarDecisao(ctx, t, 'liberado', '', { semRender: true })) n++;
   _cqCorrRenderDetalhe(true);
-  showToast(`${ids.length} teste(s) liberado(s).`, 'success');
+  showToast(n === ids.length ? `${n} teste(s) liberado(s).` : `${n} de ${ids.length} teste(s) liberado(s). Confira os demais.`, n === ids.length ? 'success' : 'error');
 }
 
-// Grava a decisão (transação: só a primeira decisão vale) e seus efeitos
+// Decisão e efeitos (NC, resultados, trilha, índices) numa gravação só. Uma reserva por transação
+// garante que só a primeira decisão vale; se a estação cair no meio, a reserva vence em 2 min e nada fica pela metade.
+const CQ_RESERVA_DECISAO_MS = 2 * 60 * 1000;
 async function _cqAplicarDecisao(ctx, testeId, acao, comentario, opts = {}) {
   if (!_cqPodeGravar()) return false;
+  const path = `${CQ_KEYS.corridas}/${ctx.u}/${ctx.mes}/${ctx.key}/testes/${testeId}/decisaoReserva`;
+  const id = _cqUid(), agora = Date.now() + (window._dbClockSkewMs || 0);
+  const res = await window.dbTransaction(path, cur => (cur && cur.id !== id && agora - (cur.em || 0) < CQ_RESERVA_DECISAO_MS ? undefined : { id, em: agora }));
+  if (res?.id !== id) { showToast('Outra pessoa está avaliando este teste, ou a conexão falhou. Tente novamente em instantes.', 'error'); return false; }
+  let ok = false;
+  try { ok = await _cqAplicarDecisaoGravar(ctx, testeId, acao, comentario, opts, path); }
+  catch (err) { console.error('[cq-lancamento.js] _cqAplicarDecisao:', err); showToast('Falha ao avaliar. A decisão não foi confirmada; confira a corrida e tente novamente.', 'error'); }
+  if (!ok) await window.dbTransaction(path, cur => (cur && cur.id !== id ? undefined : null));
+  return ok;
+}
+async function _cqAplicarDecisaoGravar(ctx, testeId, acao, comentario, opts, pathReserva) {
   const base = `${CQ_KEYS.corridas}/${ctx.u}/${ctx.mes}/${ctx.key}`;
   const decisao = { acao, comentario: comentario || '', ..._cqAssinatura(), ...(acao === 'liberado_com_violacao' ? { reautenticado: !!_cqPolitica(ctx.u).reautenticar } : {}) };
-  const gravada = await window.dbTransaction(`${base}/testes/${testeId}/decisao`, cur => (cur ? undefined : decisao));
-  const c = await cqCarregarCorrida(ctx.u, ctx.mes, ctx.key);
-  if (!gravada || !c) {
-    const d = c?.testes?.[testeId]?.decisao;
-    showToast(d ? `Já avaliado por ${d.porNome}.` : 'Falha ao gravar a decisão.', 'error');
+  const c = await cqCarregarCorrida(ctx.u, ctx.mes, ctx.key, true);
+  const ct = c?.testes?.[testeId];
+  if (!ct?.niveis || ct.decisao) {
+    showToast(ct?.decisao ? `Já avaliado por ${ct.decisao.porNome}.` : 'Corrida não encontrada (excluída?).', 'error');
     if (!opts.semRender) _cqCorrRenderDetalhe(true);
     return false;
   }
-  const ct = c.testes[testeId];
+  ct.decisao = decisao;
   const t = cqState.config.testes[testeId];
   const sigla = CQ_DECISAO[acao].sigla;
-  const updates = {};
+  const updates = { [`${base}/testes/${testeId}/decisao`]: decisao, [pathReserva]: null };
   Object.values(ct.niveis || {}).forEach(rk => { updates[`${CQ_KEYS.resultados}/${ctx.u}/${ctx.mes}/${testeId}/${rk}/d`] = sigla; });
   const novoStatus = _cqStatusCorrida(c);
   updates[`${base}/status`] = novoStatus;
@@ -1678,17 +1697,24 @@ async function _cqAplicarDecisao(ctx, testeId, acao, comentario, opts = {}) {
   let ncNumero = null;
   if (acao !== 'liberado' && typeof _cqNovaNC === 'function') {
     const nc = await _cqNovaNC(ctx, c, testeId, acao, comentario);
-    if (nc) {
-      ncNumero = nc.numero;
-      const ano = nc.ano;
-      updates[`${CQ_KEYS.acoes}/${ctx.u}/${ano}/${nc.id}`] = nc;
-      updates[`${CQ_KEYS.indices}/${ctx.u}/ncAbertas/${nc.id}`] = { numero: nc.numero, testeId, ano, abertaEm: nc.criadoEm };
-      updates[`${base}/testes/${testeId}/ncId`] = nc.id;
-      updates[`${base}/testes/${testeId}/ncAno`] = ano;
-    }
+    if (!nc) return false;   // sem NC não há decisão
+    ncNumero = nc.numero;
+    const ano = nc.ano;
+    updates[`${CQ_KEYS.acoes}/${ctx.u}/${ano}/${nc.id}`] = nc;
+    updates[`${CQ_KEYS.indices}/${ctx.u}/ncAbertas/${nc.id}`] = { numero: nc.numero, testeId, ano, abertaEm: nc.criadoEm };
+    updates[`${base}/testes/${testeId}/ncId`] = nc.id;
+    updates[`${base}/testes/${testeId}/ncAno`] = ano;
   }
   const ok = await window.dbUpdate(updates);
-  if (!ok) showToast('A decisão foi gravada, mas houve falha ao atualizar índices. Use “Reconstruir índices” se a pendência persistir.', 'error');
+  if (!ok) { showToast('Falha ao gravar a decisão. Nada foi alterado; tente novamente.', 'error'); return false; }
+  // Outro teste da corrida pode ter sido avaliado ao mesmo tempo: refaz situação e pendência com o que ficou no banco
+  try {
+    const c2 = await cqCarregarCorrida(ctx.u, ctx.mes, ctx.key, true);
+    const st2 = c2 && _cqStatusCorrida(c2), pend2 = c2 && _cqResumoPendencia(c2);
+    if (c2 && (st2 !== novoStatus || (pend2?.nPend || 0) !== (pend?.nPend || 0))) {
+      await window.dbUpdate({ [`${base}/status`]: st2, [`${CQ_KEYS.indices}/${ctx.u}/pendentes/${ctx.key}`]: pend2 || null });
+    }
+  } catch (e) { console.warn('[cq] situação da corrida', e); }
   Object.values(ct.niveis || {}).forEach(rk => {
     const k = `${ctx.u}|${ctx.mes}|${testeId}`;
     const cache = _cqResCache.get(k);
@@ -1763,13 +1789,17 @@ function cqInvalidarResultado(testeId, resKey) {
 }
 
 async function _cqAlterarResultado(ctx, testeId, resKey, op) {
+  try { return await _cqAlterarResultadoGravar(ctx, testeId, resKey, op); }
+  catch (err) { console.error('[cq-lancamento.js] _cqAlterarResultado:', err); showToast('Falha ao ler o banco. Nada foi alterado; tente novamente.', 'error'); return false; }
+}
+async function _cqAlterarResultadoGravar(ctx, testeId, resKey, op) {
   if (!_cqPodeGravar()) return false;
   const t = cqState.config.testes[testeId];
-  const c = await cqCarregarCorrida(ctx.u, ctx.mes, ctx.key);
+  const c = await cqCarregarCorrida(ctx.u, ctx.mes, ctx.key, true);
   const ct = c?.testes?.[testeId];
   if (!t || !ct) return false;
   if (!_cqCan('invalidar') && !(c.lancadoPorId === _cqSess().id && !ct.decisao)) { showToast('Sem permissão.', 'error'); return false; }
-  const resMap = await cqCarregarResultados(ctx.u, ctx.mes, testeId, { forcar: true });
+  const resMap = await cqCarregarResultados(ctx.u, ctx.mes, testeId, { forcar: true, estrito: true });
   const r = resMap[resKey];
   if (!r) return false;
   const ass = _cqAssinatura();
@@ -1904,14 +1934,14 @@ function _cqCorrBtnExcluir(c) {
 
 // Levanta tudo o que a exclusão precisa desfazer; `bloqueios` impede a exclusão
 async function _cqCorrPlanoExclusao(u, mes, key) {
-  const c = await cqCarregarCorrida(u, mes, key);
+  const c = await cqCarregarCorrida(u, mes, key, true);   // toda leitura daqui lança exceção se falhar
   if (!c) return { erro: 'Corrida não encontrada (já excluída?).' };
   const bloqueios = [];
   if (_cqCorrHorasDesde(c) > CQ_EXCLUIR_CORRIDA_H) bloqueios.push(`Lançada há mais de ${CQ_EXCLUIR_CORRIDA_H} h: use correção ou invalidação dos resultados.`);
   // Repetições lançadas a partir desta corrida
   const dProx = new Date(Date.UTC(+mes.slice(0, 4), +mes.slice(4, 6), 1));   // 1º dia do mês seguinte
   const proxMes = `${dProx.getUTCFullYear()}${String(dProx.getUTCMonth() + 1).padStart(2, '0')}`;
-  const vizinhas = { ...(await cqCarregarCorridasMes(u, mes)), ...(proxMes !== mes ? await cqCarregarCorridasMes(u, proxMes) : {}) };
+  const vizinhas = { ...(await cqCarregarCorridasMes(u, mes, true)), ...(proxMes !== mes ? await cqCarregarCorridasMes(u, proxMes, true) : {}) };
   Object.values(vizinhas).filter(x => x.repeticaoDe === key && x.key !== key).forEach(x => bloqueios.push(`A corrida ${x.numero} é repetição desta: exclua-a primeiro.`));
   if (c.ciclo && !c.ciclo.vinculo && Object.keys(c.ciclo.leituras || {}).length) bloqueios.push(`O ciclo ${c.ciclo.loteCarga} já tem leitura de indicador em outra corrida: exclua a leitura primeiro.`);
   // NCs abertas pela decisão desta corrida
@@ -1919,7 +1949,7 @@ async function _cqCorrPlanoExclusao(u, mes, key) {
   for (const [tid, ct] of Object.entries(c.testes || {})) {
     if (!ct?.ncId) continue;
     const ano = ct.ncAno || mes.slice(0, 4);
-    const nc = await window.dbLoad(`${CQ_KEYS.acoes}/${u}/${ano}/${ct.ncId}`);
+    const nc = await window.dbGet(`${CQ_KEYS.acoes}/${u}/${ano}/${ct.ncId}`);
     if (!nc) continue;
     if (nc.ocorrenciaId) bloqueios.push(`A não conformidade ${nc.numero} gerou a ocorrência ${nc.ocorrenciaNumero || ''} do equipamento.`);
     if (Object.keys(nc.repeticoes || {}).some(k => k !== key)) bloqueios.push(`A não conformidade ${nc.numero} já tem repetição lançada.`);
@@ -1929,7 +1959,7 @@ async function _cqCorrPlanoExclusao(u, mes, key) {
   const resultados = {};
   await Promise.all(Object.entries(c.testes || {}).filter(([, ct]) => !ct.naoRealizado).map(async ([tid, ct]) => {
     resultados[tid] = {};
-    await Promise.all(Object.values(ct.niveis || {}).map(async rk => { resultados[tid][rk] = await window.dbLoad(`${CQ_KEYS.resultados}/${u}/${mes}/${tid}/${rk}`); }));
+    await Promise.all(Object.values(ct.niveis || {}).map(async rk => { resultados[tid][rk] = await window.dbGet(`${CQ_KEYS.resultados}/${u}/${mes}/${tid}/${rk}`); }));
   }));
   return { c, bloqueios, ncs, resultados };
 }
@@ -2007,7 +2037,7 @@ async function _cqCorrExcluirGravar(ctx, motivo) {
   const afetados = testes.filter(tid => idxUlt[tid]?.corridaKey === key);
   if (afetados.length) {
     const meses = CQEngine.mesesAnteriores(mes, 3);
-    const anteriores = (await Promise.all(meses.map(m => cqCarregarCorridasMes(u, m)))).flatMap(o => Object.values(o))
+    const anteriores = (await Promise.all(meses.map(m => cqCarregarCorridasMes(u, m, true)))).flatMap(o => Object.values(o))
       .filter(x => x.key !== key).sort((a, b) => (b.dataHora || '').localeCompare(a.dataHora || ''));
     afetados.forEach(tid => {
       const x = anteriores.find(y => y.testes?.[tid] && !y.testes[tid].naoRealizado);
@@ -2020,7 +2050,7 @@ async function _cqCorrExcluirGravar(ctx, motivo) {
   ncs.forEach(({ ano, id }) => { updates[`${CQ_KEYS.acoes}/${u}/${ano}/${id}`] = null; updates[`${CQ_KEYS.indices}/${u}/ncAbertas/${id}`] = null; });
   // Repetição: retira o registro da NC da corrida original
   if (c.repeticaoDe) {
-    const orig = await cqCarregarCorrida(u, CQEngine.mesDe(c.repeticaoDe), c.repeticaoDe);
+    const orig = await cqCarregarCorrida(u, CQEngine.mesDe(c.repeticaoDe), c.repeticaoDe, true);
     Object.values(orig?.testes || {}).forEach(ct => { if (ct?.ncId) updates[`${CQ_KEYS.acoes}/${u}/${ct.ncAno || CQEngine.mesDe(c.repeticaoDe).slice(0, 4)}/${ct.ncId}/repeticoes/${key}`] = null; });
   }
   // Preparos: tira o uso; desfaz a liberação/reprovação e a finalização automática vindas desta corrida
@@ -2045,7 +2075,7 @@ async function _cqCorrExcluirGravar(ctx, motivo) {
   // Esterilização: libera o lote da carga ou retira a leitura do ciclo de origem
   if (c.ciclo && !c.ciclo.vinculo && typeof _cqEsterCaminhoLote === 'function' && c.ciclo.loteCarga) {
     const pl = _cqEsterCaminhoLote(u, c.ciclo.loteCarga);
-    const res = await window.dbLoad(pl);
+    const res = await window.dbGet(pl);
     if (res && (res.corridaKey === key || res.numero === c.numero)) updates[pl] = null;
   }
   if (c.ciclo?.vinculo) {

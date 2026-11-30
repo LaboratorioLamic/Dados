@@ -1,6 +1,6 @@
 # COMERCIAL LAMIC — Tutoriais
 
-Revisão: 27/11/2026 · 30 tutoriais · fonte de verdade: [`script/tutoriais.js`](script/tutoriais.js)
+Revisão: 30/11/2026 · 30 tutoriais · fonte de verdade: [`script/tutoriais.js`](script/tutoriais.js)
 
 > **Regra de manutenção (para pessoas e para o Claude)**
 >
@@ -23,15 +23,15 @@ Revisão: 27/11/2026 · 30 tutoriais · fonte de verdade: [`script/tutoriais.js`
 | 4 | `inicio-painel` | Início | Lendo o painel inicial | todos | 8 |
 | 5 | `exames-buscar` | Exames | Buscar e filtrar exames | exames:ver | 10 |
 | 6 | `exames-ficha` | Exames | Ficha do exame | exames:ver | 15 |
-| 7 | `exames-alterar-preco` | Exames | Alterar preço e enviar para aprovação | exames:editar | 10 |
+| 7 | `exames-alterar-preco` | Exames | Alterar preço e enviar para aprovação | exames:editar | 11 |
 | 8 | `exames-novo` | Exames | Cadastrar novo exame | exames:criar | 17 |
-| 9 | `exames-rascunho` | Exames | Rascunho de exames | exames:ver ou tabelas:ver | 13 |
+| 9 | `exames-rascunho` | Exames | Rascunho de exames | exames:ver ou tabelas:ver | 14 |
 | 10 | `custos-fixos` | Custos | Custos fixos: linear ou rateado | custos:editar | 8 |
 | 11 | `custos-reagente` | Custos | Cadastrar reagente | custos:criar | 12 |
 | 12 | `custos-apoio` | Custos | Laboratórios de apoio | custos:ver | 5 |
 | 13 | `tabelas-editar` | Tabelas de Preço | Editar preços na tabela | tabelas:editar | 13 |
 | 14 | `tabelas-nova` | Tabelas de Preço | Criar nova tabela | tabelas:criar | 11 |
-| 15 | `tabelas-aprovar` | Tabelas de Preço | Aprovar ou rejeitar proposta | tabelas:aprovar | 13 |
+| 15 | `tabelas-aprovar` | Tabelas de Preço | Aprovar ou rejeitar proposta | tabelas:aprovar | 14 |
 | 16 | `tabelas-historico` | Tabelas de Preço | Histórico de propostas | tabelas:ver | 8 |
 | 17 | `tabelas-hierarquia` | Tabelas de Preço | Hierarquia de valor | tabelas:ver | 5 |
 | 18 | `tabelas-labs-conv` | Tabelas de Preço | Laboratórios apoiados e conveniados | tabelas:criar | 10 |
@@ -63,7 +63,7 @@ Revisão: 27/11/2026 · 30 tutoriais · fonte de verdade: [`script/tutoriais.js`
 | 4 | `.toggle-row.escuro` | ver | **Modo noturno** — Liga o tema escuro, mais confortável à noite. A escolha fica salva neste navegador. |
 | 5 | `.topbar .tb-title` | ver | **Onde você está** — O título e o caminho mostram a tela aberta no momento. |
 | 6 | `[data-tut="tb-tutorial"]` | ver | **Central de treinamento** — Aqui ficam todos os tutoriais disponíveis para o seu acesso. Os concluídos ganham um selo verde. |
-| 7 | `#sino .sino-btn` | ver · condicional | **Notificações** — O sino avisa o que precisa de atenção: propostas aguardando aprovação, exames a auditar e valores para atualizar no Unilab. Cada aba pode ser silenciada. |
+| 7 | `#sino .sino-btn` | ver · condicional | **Notificações** — O sino avisa o que precisa de atenção: propostas aguardando aprovação, exames a auditar e valores para atualizar no Unilab. Essas abas podem ser silenciadas. Agendados mostra os preços aprovados com data futura e não conta como pendência. |
 | 8 | `.topbar [onclick="sair()"]` | ver | **Sair** — Encerra a sua sessão do Dados LAMIC (vale para todos os módulos) e volta para a página do Dados. |
 | 9 | — (cartão central) | ver | **Pronto!** — Agora você conhece a estrutura da tela. Explore os outros tutoriais da Central de treinamento. |
 
@@ -98,14 +98,14 @@ Revisão: 27/11/2026 · 30 tutoriais · fonte de verdade: [`script/tutoriais.js`
 
 | # | Alvo | Ação | Legenda |
 |---|---|---|---|
-| 1 | — (cartão central) | ver | **Notificações** — O sino da barra do topo reúne o que precisa da sua atenção. As abas dependem do seu acesso: Propostas (Tabelas de Preço) e os controles dos Exames. |
+| 1 | — (cartão central) | ver | **Notificações** — O sino da barra do topo reúne o que precisa da sua atenção. As abas dependem do seu acesso: Propostas (Tabelas de Preço) e os controles dos Exames. Agendados lista os preços com vigência futura; quem aprova pode reagendar ou cancelar ali. |
 | 2 | `#sino .sino-btn` | clique | **Abra o sino** — O número vermelho soma os itens pendentes das abas que não estão silenciadas. Clique no sino. |
 | 3 | `#sino-pan .sino-h` | ver · espera `#sino.open` | **Resumo** — O cabeçalho mostra quantos itens há em cada aba, por exemplo "3 propostas · 5 a auditar". |
 | 4 | `#sino-pan .sino-abas` | ver · espera `#sino.open` · condicional | **Abas** — Propostas: preços aguardando aprovação. A auditar: exames marcados para revisão. Atualizar no UniLab: valor alterado aqui e ainda não lançado no UniLab. Fora do catálogo: exames marcados como fora do sistema. |
 | 5 | `#sino-pan .sino-abas button:not(.on)` | clique · espera `#sino.open` · condicional | **Troque de aba** — Clique em outra aba para ver os itens dela. |
 | 6 | `#sino-pan .sino-l` | ver · espera `#sino.open` | **Itens** — Os mais recentes ficam no topo. Cada item mostra quem alterou, quando e um resumo: variação dos preços na proposta ou margem e preço do exame. |
-| 7 | `#sino-pan .sino-mudo .switch` | clique · espera `#sino.open` | **Silencie a aba** — Desligue a chave: a aba silenciada continua no sino, mas deixa de somar no número vermelho. A preferência vale só para você, neste navegador. |
-| 8 | `#sino-pan .sino-mudo .switch` | clique · espera `#sino.open` | **Ligue de novo** — Veja o ícone de sino cortado na aba. Clique na chave outra vez para voltar a ser avisado. |
+| 7 | `#sino-pan .sino-mudo .switch` | clique · espera `#sino.open` · condicional | **Silencie a aba** — Desligue a chave: a aba silenciada continua no sino, mas deixa de somar no número vermelho. A preferência vale só para você, neste navegador. |
+| 8 | `#sino-pan .sino-mudo .switch` | clique · espera `#sino.open` · condicional | **Ligue de novo** — Veja o ícone de sino cortado na aba. Clique na chave outra vez para voltar a ser avisado. |
 | 9 | `#sino-pan .sino-l .sino-it` | clique · espera `#sino.open` · condicional · avança se deu certo | **Abra um item** — Clique no item: abre a proposta para revisar (e aprovar, se você tiver permissão) ou a ficha do exame. Em Atualizar no UniLab, quem pode editar vai direto à confirmação da tabela do sistema. |
 | 10 | `#modal .modal-card` | ver · condicional | **Atualizar a tabela do sistema** — Confira os valores. Confirme só depois de lançar o novo valor no UniLab: a tabela do sistema no banco passa a ter o valor publicado e o item sai do sino. |
 | 11 | `#modal [data-r="0"]` | clique · condicional | **Cancele por enquanto** — Clique em Cancelar: o item continua pendente no sino. |
@@ -183,15 +183,16 @@ Revisão: 27/11/2026 · 30 tutoriais · fonte de verdade: [`script/tutoriais.js`
 | # | Alvo | Ação | Legenda |
 |---|---|---|---|
 | 1 | `#ex-body tr.row` | clique | **Abra um exame** — Clique em um exame para abrir a ficha. |
-| 2 | `#fx-preco` | digitar (sugestão: calculada) · espera `#gaveta.open` · condicional | **Novo preço praticado** — Digite só os números: a vírgula entra sozinha pelos centavos (5730 vira 57,30). A margem, o status e a composição são recalculados na hora. Os preços das outras tabelas, logo abaixo, funcionam igual. Se a Particular já tem valor aguardando aprovação, ele aparece em amarelo no lugar do praticado e é a base das sugestões das outras tabelas. |
+| 2 | `#fx-preco` | digitar (sugestão: calculada) · espera `#gaveta.open` · condicional | **Novo preço praticado** — Digite só os números: a vírgula entra sozinha pelos centavos (5730 vira 57,30). A margem, o status e a composição são recalculados na hora. Os preços das outras tabelas, logo abaixo, funcionam igual. Se a Particular já tem valor aguardando aprovação, ele aparece em amarelo no lugar do praticado e é a base das sugestões das outras tabelas (se tiver data futura, só quando a vigência escolhida for igual ou posterior). |
 | 3 | `#fx-arred .pp-arred` | ver · condicional | **Arredondar** — Arredonda ao múltiplo mais próximo de R$ 1, 5, 10 ou 100 os valores recomendados: Usar sugerido, margem alvo () e desconto de referência () das outras tabelas. Clique de novo no ativo para desligar. |
-| 4 | `#fx-st` | ver | **Confira a margem** — Veja a nova margem e o status. Preço abaixo do mínimo fica em vermelho. |
-| 5 | `#fx-just` | digitar (sugestão: "Reajuste anual (treinamento)") | **Justificativa** — Explique o motivo. Quem aprova vê este texto. |
-| 6 | `#gaveta [onclick="salvarFicha('confirmar')"]` | clique · avança se deu certo | **Rascunho** — Clique em Rascunho. O preço vai para o seu rascunho e abre o Rascunho de exames, já neste exame, para conferir e enviar. |
-| 7 | `#rx-lista` | ver · espera `#rx-lista` | **Confira o rascunho** — Um quadro por tabela alterada, como no envio da proposta: atual, proposto (editável aqui mesmo), desconto, margem e médias. A chave UniLab só aparece nos exames cujo valor difere do UniLab. A justificativa da ficha já vem preenchida abaixo. |
-| 8 | `#rx-enviar` | clique · avança se deu certo | **Confirmar envio** — Clique em Enviar para aprovação. Se algum valor ficar diferente do UniLab, antes aparece a janela para marcar os já lançados lá (a marca vale quando a proposta for aprovada). Tudo vai num lote só: uma única aprovação. |
-| 9 | `#sino .sino-btn` | ver · condicional | **Proposta criada** — A proposta (simulada) aparece no sino de quem aprova e em Tabelas de Preço › Propostas. O preço só muda depois da aprovação. |
-| 10 | — (cartão central) | ver | **Pronto!** — Preço alterado e enviado para aprovação. Na simulação nada foi gravado de verdade. |
+| 4 | `#fx-vig .vig-sel` | ver · condicional | **Vigência** — Escolha quando o preço passa a valer: Ao aprovar, dia 1º do próximo mês ou outra data. Vale para todos os preços alterados na ficha. Com data futura, o valor aprovado fica agendado (etiqueta azul) e o atual continua até o dia. |
+| 5 | `#fx-st` | ver | **Confira a margem** — Veja a nova margem e o status. Preço abaixo do mínimo fica em vermelho. |
+| 6 | `#fx-just` | digitar (sugestão: "Reajuste anual (treinamento)") | **Justificativa** — Explique o motivo. Quem aprova vê este texto. |
+| 7 | `#gaveta [onclick="salvarFicha('confirmar')"]` | clique · avança se deu certo | **Rascunho** — Clique em Rascunho. O preço vai para o seu rascunho e abre o Rascunho de exames, já neste exame, para conferir e enviar. |
+| 8 | `#rx-lista` | ver · espera `#rx-lista` | **Confira o rascunho** — Um quadro por tabela alterada, como no envio da proposta: atual, proposto (editável aqui mesmo), desconto, margem e médias. A chave UniLab só aparece nos exames cujo valor difere do UniLab. A justificativa da ficha já vem preenchida abaixo. |
+| 9 | `#rx-enviar` | clique · avança se deu certo | **Confirmar envio** — Clique em Enviar para aprovação. Se algum valor ficar diferente do UniLab, antes aparece a janela para marcar os já lançados lá (a marca vale quando a proposta for aprovada). Tudo vai num lote só: uma única aprovação. |
+| 10 | `#sino .sino-btn` | ver · condicional | **Proposta criada** — A proposta (simulada) aparece no sino de quem aprova e em Tabelas de Preço › Propostas. O preço só muda depois da aprovação. |
+| 11 | — (cartão central) | ver | **Pronto!** — Preço alterado e enviado para aprovação. Na simulação nada foi gravado de verdade. |
 
 ### Cadastrar novo exame
 
@@ -232,12 +233,13 @@ Revisão: 27/11/2026 · 30 tutoriais · fonte de verdade: [`script/tutoriais.js`
 | 5 | `#rx-lista` | ver · espera `#rx-lista` | **Exames no rascunho** — Um quadro por tabela, como no envio da proposta: Particular, custo, atual, proposto, desconto e margem, com as médias e a tabela toda. Se o exame ainda está no rascunho da Particular, o desconto das outras tabelas já usa esse valor. A chave UniLab aparece só nos exames cujo valor difere do UniLab. Clique no exame para abrir a ficha (ao fechar, volta aqui); tira a linha do rascunho. |
 | 6 | `#rx-lista .price-in input` | digitar (sugestão: calculada) · condicional | **Edite o valor** — O valor proposto pode ser alterado aqui mesmo, com a vírgula automática. Vale na hora para o envio, mesmo sem sair do campo; ao sair, margem e desconto são recalculados. Vazio retira o exame da tabela. |
 | 7 | `#rx-arred .pp-arred` | ver · condicional | **Arredondar** — Arredonda todos os valores propostos ao múltiplo mais próximo de R$ 1, 5, 10 ou 100. Clique de novo no botão ativo para voltar aos centavos. |
-| 8 | `#rx-arred .pp-vista` | ver · condicional | **Analítico ou sintético** — Analítico: um quadro completo por tabela. Sintético: uma linha por exame e uma coluna por tabela, com o valor editável e margem e desconto logo abaixo (+ sem custo abre a aba de custos do exame). A escolha fica lembrada neste navegador; a chave UniLab só existe no Analítico. |
-| 9 | `.rx-ck` | ver · condicional | **Marque o que enviar** — A caixa à esquerda do mnemônico marca o exame (cinza = desmarcado): só os marcados são enviados ou descartados. Marcar todos e o filtro agilizam. |
-| 10 | `#rx-just` | digitar (sugestão: "Reajuste de treinamento") | **Justificativa** — Explique o motivo. Quem aprova vê este texto. |
-| 11 | `#gaveta .dr-f` | ver | **Enviar** — Enviar para aprovação manda tudo num lote só: uma única aprovação (uma linha no sino e nas pendentes). Aprovar e publicar (só para quem aprova) publica direto. Nos dois, se algum valor ficar diferente do UniLab, antes aparece a janela para marcar os já lançados lá. |
-| 12 | `#rx-enviar` | clique · condicional · avança se deu certo | **Enviar para aprovação** — Clique em Enviar para aprovação. |
-| 13 | — (cartão central) | ver | **Pronto!** — Rascunho enviado (na simulação). As propostas aparecem em Tabelas de Preço › Propostas e no sino de quem aprova. |
+| 8 | `#rx-vig .vig-sel` | ver · condicional | **Vigência** — Data em que os preços passam a valer, aplicada aos exames marcados. Cada exame guarda a sua data, mostrada em azul ao lado do mnemônico. Com data futura, a pergunta do UniLab não aparece: o aviso chega no dia. |
+| 9 | `#rx-arred .pp-vista` | ver · condicional | **Analítico ou sintético** — Analítico: um quadro completo por tabela. Sintético: uma linha por exame e uma coluna por tabela, com o valor editável e margem e desconto logo abaixo (+ sem custo abre a aba de custos do exame). A escolha fica lembrada neste navegador; a chave UniLab só existe no Analítico. |
+| 10 | `.rx-ck` | ver · condicional | **Marque o que enviar** — A caixa à esquerda do mnemônico marca o exame (cinza = desmarcado): só os marcados são enviados ou descartados. Marcar todos e o filtro agilizam. |
+| 11 | `#rx-just` | digitar (sugestão: "Reajuste de treinamento") | **Justificativa** — Explique o motivo. Quem aprova vê este texto. |
+| 12 | `#gaveta .dr-f` | ver | **Enviar** — Enviar para aprovação manda tudo num lote só: uma única aprovação (uma linha no sino e nas pendentes). Aprovar e publicar (só para quem aprova) publica direto. Nos dois, se algum valor ficar diferente do UniLab, antes aparece a janela para marcar os já lançados lá. |
+| 13 | `#rx-enviar` | clique · condicional · avança se deu certo | **Enviar para aprovação** — Clique em Enviar para aprovação. |
+| 14 | — (cartão central) | ver | **Pronto!** — Rascunho enviado (na simulação). As propostas aparecem em Tabelas de Preço › Propostas e no sino de quem aprova. |
 
 ## Custos
 
@@ -344,14 +346,15 @@ Revisão: 27/11/2026 · 30 tutoriais · fonte de verdade: [`script/tutoriais.js`
 | 3 | `#prop-corpo tbody tr.row[onclick^="abrirProposta"]` | clique · condicional | **Abra a proposta** — Clique em uma proposta pendente. |
 | 4 | `#gaveta .dr-b` | ver · espera `#gaveta.open` · condicional | **Revise** — Preço de hoje → preço proposto, margem e alertas de piso de cada exame, com a justificativa do autor. O valor proposto pode ser revisado no campo, com a vírgula automática: vale o que estiver digitado, mesmo sem Enter. |
 | 5 | `#gaveta [onclick^="aprovarLote"]` | ver · condicional | **Aprovar o lote** — Abriu um lote: as tabelas enviadas juntas. Os valores propostos podem ser revisados aqui mesmo, no Analítico ou no Sintético; ao aprovar, vale o revisado. Aprovar lote publica todas de uma vez; o link detalhe de cada tabela abre a proposta dela para editar ou rejeitar só ela. |
-| 6 | `#pp-arred-w` | ver · condicional | **Arredondar** — Arredonda todos os valores propostos ao múltiplo mais próximo de R$ 1, 5, 10 ou 100: viram valores revisados. Clique de novo no ativo para voltar ao proposto. |
-| 7 | `#pp-motivo` | digitar (sugestão: "Aprovado no treinamento") · condicional | **Observação** — Opcional para aprovar; obrigatória para rejeitar. |
-| 8 | `#gaveta .dr-f` | ver · condicional | **Decida** — Rejeitar devolve ao autor com a observação. Aprovar e publicar aplica os preços na tabela: se nenhum valor ficar diferente do UniLab, publica direto. |
-| 9 | `#pp-aprovar` | clique · condicional · avança se deu certo | **Aprovar e publicar** — Clique em Aprovar e publicar. |
-| 10 | `#modal .modal-card` | ver · condicional | **Valor atualizado no UniLab?** — Aparece em qualquer publicação quando o valor publicado fica diferente do salvo no UniLab. Lista só os exames ainda não marcados (ou com valor alterado na aprovação): os já marcados no envio não aparecem. |
-| 11 | `#modal .fx-conf` | ver · condicional | **Já lançado no UniLab?** — Ligue os exames cujo novo valor já foi lançado no sistema do laboratório: a tabela do sistema no banco recebe o valor publicado. Os desligados ficam pendentes no sino, em Atualizar no UniLab. Marcar todos e Inverter agilizam. |
-| 12 | `#modal [data-r="1"]` | clique · condicional · avança se deu certo | **Publicar** — Clique em Aprovar e publicar. Voltar retorna à proposta sem publicar. |
-| 13 | — (cartão central) | ver | **Pronto!** — Na vida real, os preços aprovados ficam publicados e o autor vê a decisão no histórico. Para desfazer uma aprovação, veja Histórico de propostas. |
+| 6 | `#vig-aprov .vig-sel` | ver · condicional | **Vigência** — Como enviado mantém a data de cada exame; as outras opções trocam a data de todos. Data futura: o preço fica agendado, entra em vigor no dia e só então vai para Atualizar no UniLab. Data que já passou vale ao aprovar. |
+| 7 | `#pp-arred-w` | ver · condicional | **Arredondar** — Arredonda todos os valores propostos ao múltiplo mais próximo de R$ 1, 5, 10 ou 100: viram valores revisados. Clique de novo no ativo para voltar ao proposto. |
+| 8 | `#pp-motivo` | digitar (sugestão: "Aprovado no treinamento") · condicional | **Observação** — Opcional para aprovar; obrigatória para rejeitar. |
+| 9 | `#gaveta .dr-f` | ver · condicional | **Decida** — Rejeitar devolve ao autor com a observação. Aprovar e publicar aplica os preços na tabela: se nenhum valor ficar diferente do UniLab, publica direto. |
+| 10 | `#pp-aprovar` | clique · condicional · avança se deu certo | **Aprovar e publicar** — Clique em Aprovar e publicar. |
+| 11 | `#modal .modal-card` | ver · condicional | **Valor atualizado no UniLab?** — Aparece em qualquer publicação quando o valor publicado fica diferente do salvo no UniLab. Lista só os exames ainda não marcados (ou com valor alterado na aprovação): os já marcados no envio não aparecem. |
+| 12 | `#modal .fx-conf` | ver · condicional | **Já lançado no UniLab?** — Ligue os exames cujo novo valor já foi lançado no sistema do laboratório: a tabela do sistema no banco recebe o valor publicado. Os desligados ficam pendentes no sino, em Atualizar no UniLab. Marcar todos e Inverter agilizam. |
+| 13 | `#modal [data-r="1"]` | clique · condicional · avança se deu certo | **Publicar** — Clique em Aprovar e publicar. Voltar retorna à proposta sem publicar. |
+| 14 | — (cartão central) | ver | **Pronto!** — Na vida real, os preços aprovados ficam publicados e o autor vê a decisão no histórico. Para desfazer uma aprovação, veja Histórico de propostas. |
 
 ### Histórico de propostas
 

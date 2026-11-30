@@ -787,7 +787,13 @@
                 document.getElementById('initial-loader').classList.add('hidden');
                 return telaDados(negado.startsWith('Entre') ? 'Sessão do Dados LAMIC' : 'Sem acesso', negado);
             }
-            await loadDataFromFirebase();
+            try {
+                await loadDataFromFirebase();
+            } catch (error) {
+                console.error(error);
+                document.getElementById('initial-loader').classList.add('hidden');
+                return telaDados('Sem conexão com o banco', 'Não foi possível ler os dados. Verifique a internet e recarregue a página. ' + (error.message || error));
+            }
             await loadColaboradoresFromAPI();
             refreshAllUI();
             // Garantir que os filtros do dashboard sejam atualizados após carregamento inicial
@@ -815,94 +821,144 @@
 
                 if (colaboradores.length > 0) {
                     listas.colaboradores = [...new Set(colaboradores)];
+                    _colaboradoresDaAPI = true;
                 }
             } catch (error) {
                 console.warn("Não foi possível carregar colaboradores via API.", error);
             }
         }
 
-        const LOCAL_CACHE_KEY = 'glosaAppDataCache';
+        // Cópia antiga no navegador: não é mais usada (podia regravar dados velhos no banco).
+        try { localStorage.removeItem('glosaAppDataCache'); } catch (error) { /* sem armazenamento */ }
 
-        function saveAppStateToLocalCache() {
-            try {
-                const cachePayload = { listas, glosas, pagamentos, updatedAt: new Date().toISOString() };
-                localStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify(cachePayload));
-            } catch (error) {
-                console.warn('Não foi possível salvar cache local.', error);
-            }
+        // ================= GRAVAÇÃO ================= //
+        // `_base` é a última versão vinda do servidor. Ao salvar, só a diferença entre a
+        // tela e ela é aplicada, em transação, sobre o que estiver no banco naquele momento.
+        let _base = { listas: {}, glosas: [], pagamentos: [] };
+        let _emVoo = 0;
+        let _colaboradoresDaAPI = false;
+        const _LISTAS = ['convenios', 'unidades', 'motivos'];
+        const _ordem = (a, b) => a.localeCompare(b, 'pt-BR');
+        const _clone = v => v === undefined ? undefined : JSON.parse(JSON.stringify(v));
+        const _igual = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+        const _arr = v => (v ? Object.values(v) : []).filter(x => x != null);
+
+        let _ultId = 0;
+        function novoId() {
+            _ultId = Math.max(Date.now() * 1000 + Math.floor(Math.random() * 1000), _ultId + 1);
+            return _ultId;
         }
 
-        function clearAppLocalCache() {
-            try {
-                localStorage.removeItem(LOCAL_CACHE_KEY);
-            } catch (error) {
-                console.warn('Não foi possível limpar cache local.', error);
-            }
+        function _aplicarServidor(payload) {
+            const p = payload || {}, l = p.listas || {};
+            _base = { listas: _clone(l), glosas: _clone(_arr(p.glosas)), pagamentos: _clone(_arr(p.pagamentos)) };
+            _LISTAS.forEach(k => { listas[k] = l[k] ? _arr(l[k]).sort(_ordem) : (p.listas ? [] : listas[k]); });
+            if (!_colaboradoresDaAPI && l.colaboradores) listas.colaboradores = _arr(l.colaboradores).sort(_ordem);
+            glosas = _arr(p.glosas);
+            pagamentos = _arr(p.pagamentos);
         }
 
-        function loadAppStateFromLocalCache() {
-            try {
-                const raw = localStorage.getItem(LOCAL_CACHE_KEY);
-                if (!raw) return null;
-                return JSON.parse(raw);
-            } catch (error) {
-                console.warn('Cache local inválido. Limpando cache.', error);
-                clearAppLocalCache();
-                return null;
-            }
+        function _diffRegs(base, loc) {
+            const b = new Map(base.map(x => [String(x.id), x])), l = new Map(loc.map(x => [String(x.id), x]));
+            const d = { novos: [], campos: new Map(), excl: new Set() };
+            l.forEach((x, id) => {
+                const o = b.get(id);
+                if (!o) { d.novos.push(_clone(x)); return; }
+                const mud = {};
+                new Set([...Object.keys(x), ...Object.keys(o)]).forEach(k => { if (!_igual(x[k], o[k])) mud[k] = _clone(x[k]) ?? null; });
+                if (Object.keys(mud).length) d.campos.set(id, mud);
+            });
+            b.forEach((x, id) => { if (!l.has(id)) d.excl.add(id); });
+            return d;
         }
 
-        async function loadDataFromFirebase() {
-            try {
-                const snapshot = await dbRootRef.get();
-                if (!snapshot.exists()) {
-                    clearAppLocalCache();
-                    return;
-                }
-
-                const payload = snapshot.val() || {};
-                if (payload.listas && typeof payload.listas === 'object') {
-                    listas = {
-                        convenios: Array.isArray(payload.listas.convenios) ? payload.listas.convenios.sort((a, b) => a.localeCompare(b, 'pt-BR')) : listas.convenios,
-                        unidades: Array.isArray(payload.listas.unidades) ? payload.listas.unidades.sort((a, b) => a.localeCompare(b, 'pt-BR')) : listas.unidades,
-                        colaboradores: Array.isArray(payload.listas.colaboradores) ? payload.listas.colaboradores.sort((a, b) => a.localeCompare(b, 'pt-BR')) : listas.colaboradores,
-                        motivos: Array.isArray(payload.listas.motivos) ? payload.listas.motivos.sort((a, b) => a.localeCompare(b, 'pt-BR')) : listas.motivos
-                    };
-                }
-                if (Array.isArray(payload.glosas)) glosas = payload.glosas;
-                if (Array.isArray(payload.pagamentos)) pagamentos = payload.pagamentos;
-
-                saveAppStateToLocalCache();
-            } catch (error) {
-                console.warn('Falha ao carregar dados do Firebase. Tentando fallback do cache local.', error);
-                const cached = loadAppStateFromLocalCache();
-                if (cached) {
-                    if (cached.listas && typeof cached.listas === 'object') {
-                        listas = {
-                            convenios: Array.isArray(cached.listas.convenios) ? cached.listas.convenios.sort((a, b) => a.localeCompare(b, 'pt-BR')) : listas.convenios,
-                            unidades: Array.isArray(cached.listas.unidades) ? cached.listas.unidades.sort((a, b) => a.localeCompare(b, 'pt-BR')) : listas.unidades,
-                            colaboradores: Array.isArray(cached.listas.colaboradores) ? cached.listas.colaboradores.sort((a, b) => a.localeCompare(b, 'pt-BR')) : listas.colaboradores,
-                            motivos: Array.isArray(cached.listas.motivos) ? cached.listas.motivos.sort((a, b) => a.localeCompare(b, 'pt-BR')) : listas.motivos
-                        };
-                    }
-                    if (Array.isArray(cached.glosas)) glosas = cached.glosas;
-                    if (Array.isArray(cached.pagamentos)) pagamentos = cached.pagamentos;
-                }
-            }
+        function _aplicarRegs(atual, d) {
+            const ids = new Set(atual.map(x => String(x.id)));
+            return atual.filter(x => !d.excl.has(String(x.id)))
+                .map(x => d.campos.has(String(x.id)) ? { ...x, ...d.campos.get(String(x.id)) } : x)
+                .concat(d.novos.filter(x => !ids.has(String(x.id))));
         }
 
-        function persistDataToFirebase() {
-            const payload = { listas, glosas, pagamentos, updatedAt: new Date().toISOString() };
-            return dbRootRef.set(payload)
-                .then(() => {
-                    console.log('Dados salvos com sucesso no Firebase');
-                    saveAppStateToLocalCache();
-                })
-                .catch(error => {
-                    console.error('Falha ao salvar dados no Firebase:', error);
-                    saveAppStateToLocalCache();
-                    throw error;
+        function _mesclarLista(base, meu, atual) {
+            const res = atual.filter(x => meu.includes(x) || !base.includes(x));
+            meu.forEach(x => { if (!base.includes(x) && !res.includes(x)) res.push(x); });
+            return res.sort(_ordem);
+        }
+
+        function _falhaGravar(error) {
+            console.error('Falha ao salvar:', error);
+            _aplicarServidor(_base);
+            refreshAllUI();
+            alert('ATENÇÃO: a alteração NÃO foi gravada. ' + (error && (error.code || error.message) || error) + '\nConfira e refaça.');
+        }
+
+        // substituir = true: restauração de backup (troca tudo).
+        async function persistDataToFirebase(substituir = false) {
+            const antes = _base, dG = _diffRegs(antes.glosas, glosas), dP = _diffRegs(antes.pagamentos, pagamentos);
+            const meu = _clone({ listas, glosas, pagamentos }), tinha = antes.glosas.length + antes.pagamentos.length;
+            const total = tinha && !substituir;
+            let sumiu = 0, vazio = false;
+            _emVoo++;
+            const aviso = setTimeout(() => alert('Sem confirmação do servidor: a alteração ainda NÃO foi gravada. Não feche a página até a conexão voltar.'), 8000);
+            try {
+                const res = await dbRootRef.transaction(cur => {
+                    vazio = false;
+                    if (substituir) return { ...meu, updatedAt: new Date().toISOString() };
+                    // Nulo aqui é cache ainda vazio ou banco apagado: nunca regravar por cima.
+                    if (cur === null && total) { vazio = true; return null; }
+                    const c = cur || {}, cl = c.listas || {}, novasListas = { ...cl };
+                    _LISTAS.forEach(k => {
+                        novasListas[k] = _mesclarLista(_arr((antes.listas || {})[k]), meu.listas[k] || [], _arr(cl[k]));
+                    });
+                    if (_colaboradoresDaAPI || !cl.colaboradores) novasListas.colaboradores = meu.listas.colaboradores || [];
+                    const g = _arr(c.glosas), p = _arr(c.pagamentos);
+                    const falta = (lista, d) => [...d.campos.keys()].filter(id => !lista.some(x => String(x.id) === id)).length;
+                    sumiu = falta(g, dG) + falta(p, dP);
+                    return _clone({ ...c, listas: novasListas, glosas: _aplicarRegs(g, dG), pagamentos: _aplicarRegs(p, dP), updatedAt: new Date().toISOString() });
                 });
+                if (!res.committed || vazio) throw new Error('banco sem dados');
+                if (sumiu) { refreshAllUI(); alert('O registro que você alterou foi excluído por outra pessoa. A alteração não foi gravada.'); return false; }
+                return true;
+            } catch (error) {
+                _falhaGravar(error);
+                return false;
+            } finally {
+                clearTimeout(aviso);
+                _emVoo--;
+            }
+        }
+
+        window.addEventListener('beforeunload', e => { if (_emVoo > 0) { e.preventDefault(); e.returnValue = ''; } });
+
+        // Formulário: só vale o que mudou na tela desde que abriu; o resto fica como está agora.
+        let _orig = null;
+        function _mesclarForm(novo, atual) {
+            const v = x => (x === '' || x === false || x === 0 || x == null) ? null : x;
+            const res = { ...atual };
+            Object.keys(novo).forEach(k => { if (!_orig || _orig.id != novo.id || !_igual(v(novo[k]), v(_orig[k]))) res[k] = novo[k]; });
+            return res;
+        }
+        function _excluidoPorOutro() {
+            alert('Este registro foi excluído por outra pessoa. Nada foi gravado.');
+            closeModals();
+        }
+
+        // Guarda cópia antes de excluir (convenios/exclusoes).
+        async function _copiarExclusao(tipo, registro) {
+            if (!registro) return false;
+            try {
+                await database.ref('convenios/exclusoes').push({ tipo, registro: _clone(registro), uid: firebase.auth().currentUser?.uid || '', em: firebase.database.ServerValue.TIMESTAMP });
+                return true;
+            } catch (error) {
+                alert('Não foi possível guardar a cópia de segurança; o registro NÃO foi excluído. ' + (error.message || error));
+                return false;
+            }
+        }
+
+        // Sem leitura confirmada o sistema não abre: salvar sobre dados incompletos apagaria o banco.
+        async function loadDataFromFirebase() {
+            const snapshot = await dbRootRef.get();
+            if (snapshot.exists()) _aplicarServidor(snapshot.val());
         }
 
         function refreshAllUI() {
@@ -915,27 +971,7 @@
         function setupRealtimeSync() {
             dbRootRef.on('value', async snapshot => {
                 if (!snapshot.exists()) return;
-                const payload = snapshot.val() || {};
-                console.log('Dados recebidos do Firebase:', payload);
-                
-                if (payload.listas && typeof payload.listas === 'object') {
-                    listas = {
-                        convenios: Array.isArray(payload.listas.convenios) ? payload.listas.convenios.sort((a, b) => a.localeCompare(b, 'pt-BR')) : listas.convenios,
-                        unidades: Array.isArray(payload.listas.unidades) ? payload.listas.unidades.sort((a, b) => a.localeCompare(b, 'pt-BR')) : listas.unidades,
-                        colaboradores: Array.isArray(payload.listas.colaboradores) ? payload.listas.colaboradores.sort((a, b) => a.localeCompare(b, 'pt-BR')) : listas.colaboradores,
-                        motivos: Array.isArray(payload.listas.motivos) ? payload.listas.motivos.sort((a, b) => a.localeCompare(b, 'pt-BR')) : listas.motivos
-                    };
-                }
-                if (Array.isArray(payload.glosas)) {
-                    console.log('Atualizando glosas:', payload.glosas.length, 'itens');
-                    glosas = payload.glosas;
-                }
-                if (Array.isArray(payload.pagamentos)) {
-                    console.log('Atualizando pagamentos:', payload.pagamentos.length, 'itens');
-                    pagamentos = payload.pagamentos;
-                }
-
-                saveAppStateToLocalCache();
+                _aplicarServidor(snapshot.val());
                 await loadColaboradoresFromAPI();
                 refreshAllUI();
                 // Garantir que os filtros do dashboard sejam atualizados após carregar os dados
@@ -2098,7 +2134,7 @@
             const existingRecord = id ? glosas.find(g => g.id == id) : null;
             
             const data = {
-                id: id ? parseInt(id) : Date.now(),
+                id: id ? parseInt(id) : novoId(),
                 data: document.getElementById('reg-data').value,
                 lote: document.getElementById('reg-lote').value,
                 convenio: document.getElementById('reg-convenio').value,
@@ -2114,16 +2150,18 @@
                 pago: pagoCheckbox,
                 valorPago: valorPago
             };
-            if(id) glosas = glosas.map(g => g.id == id ? data : g); else glosas.push(data);
+            if (id && !existingRecord) return _excluidoPorOutro();
+            if(id) glosas = glosas.map(g => g.id == id ? _mesclarForm(data, g) : g); else glosas.push(data);
             persistDataToFirebase();
             closeModals(); renderTable(); updateDashboard();
         }
 
-        function deleteRecord(id) { if(confirm("Confirmar exclusão definitiva do registro?")) { glosas = glosas.filter(g => g.id !== id); persistDataToFirebase(); renderTable(); updateDashboard(); } }
+        async function deleteRecord(id) { if(confirm("Confirmar exclusão definitiva do registro?") && await _copiarExclusao('glosa', glosas.find(g => g.id === id))) { glosas = glosas.filter(g => g.id !== id); persistDataToFirebase(); renderTable(); updateDashboard(); } }
         
         function editRecord(id) {
             const g = glosas.find(x => x.id == id);
             if (!g) return;
+            _orig = _clone(g);
             document.getElementById('reg-id').value = g.id;
             document.getElementById('reg-data').value = g.data;
             document.getElementById('reg-lote').value = g.lote;
@@ -2150,6 +2188,7 @@
         function openContestModal(id) {
             const g = glosas.find(x => x.id == id);
             if (!g) return;
+            _orig = _clone(g);
             document.getElementById('contestacao-id').value = g.id;
             document.getElementById('contestacao-motivo').value = g.motivo || '';
             document.getElementById('contestacao-text').value = g.contestacao || '';
@@ -2165,20 +2204,23 @@
                 alert('Selecione um motivo de glosa válido.');
                 return;
             }
-            glosas = glosas.map(g => g.id == id ? {...g, motivo, contestacao} : g);
+            if (!glosas.some(g => g.id == id)) return _excluidoPorOutro();
+            glosas = glosas.map(g => g.id == id ? _mesclarForm({ id: g.id, motivo, contestacao }, g) : g);
             persistDataToFirebase();
             closeModals(); renderTable(); updateDashboard();
         }
 
         function openObsModal(id) {
             const g = glosas.find(x => x.id == id);
+            if (!g) return;
             document.getElementById('obs-id').value = g.id;
-            document.getElementById('obs-text').value = g.obs;
+            document.getElementById('obs-text').value = g.obs || '';
             document.getElementById('modal-obs').classList.add('active');
         }
 
         function saveObservation() {
             const id = document.getElementById('obs-id').value;
+            if (!glosas.some(g => g.id == id)) return _excluidoPorOutro();
             glosas = glosas.map(g => g.id == id ? {...g, obs: document.getElementById('obs-text').value} : g);
             persistDataToFirebase();
             closeModals(); renderTable();
@@ -2212,6 +2254,7 @@
             const id = document.getElementById('valor-pago-id').value;
             const valorPago = parseFloat(document.getElementById('valor-pago-valor').value);
             
+            if (!glosas.some(g => g.id == id)) return _excluidoPorOutro();
             glosas = glosas.map(g => g.id == id ? {...g, pago: true, valorPago: valorPago} : g);
             persistDataToFirebase();
             closeModals(); renderTable(); updateDashboard();
@@ -2272,19 +2315,20 @@
         function savePagamento(e) {
             e.preventDefault();
             const id = document.getElementById('pago-id').value;
+            if (id && !pagamentos.some(p => p.id == id)) return _excluidoPorOutro();
             const data = {
-                id: id ? parseInt(id) : Date.now(),
+                id: id ? parseInt(id) : novoId(),
                 data: document.getElementById('pago-data').value,
                 convenio: document.getElementById('pago-convenio').value,
                 valor: parseFloat(document.getElementById('pago-valor').value)
             };
-            if(id) pagamentos = pagamentos.map(p => p.id == id ? data : p); else pagamentos.push(data);
+            if(id) pagamentos = pagamentos.map(p => p.id == id ? _mesclarForm(data, p) : p); else pagamentos.push(data);
             persistDataToFirebase();
             closeModals(); updateDashboard();
         }
 
-        function deletePagamento(id) { 
-            if(confirm("Deseja apagar este registro financeiro? O indicador de conciliação será afetado.")) { 
+        async function deletePagamento(id) { 
+            if(confirm("Deseja apagar este registro financeiro? O indicador de conciliação será afetado.") && await _copiarExclusao('pagamento', pagamentos.find(p => p.id === id))) { 
                 pagamentos = pagamentos.filter(p => p.id !== id); 
                 persistDataToFirebase();
                 updateDashboard(); 
@@ -2293,6 +2337,8 @@
         
         function editPagamento(id) {
             const p = pagamentos.find(x => x.id == id);
+            if (!p) return;
+            _orig = _clone(p);
             document.getElementById('pago-id').value = p.id;
             document.getElementById('pago-data').value = p.data;
             document.getElementById('pago-convenio').value = p.convenio;
@@ -2329,9 +2375,12 @@
 
         function openManageListsModal() { renderListManager(); document.getElementById('modal-lists').classList.add('active'); }
         
+        let _itensTela = []; // itens como exibidos: a posição na lista pode mudar com outra pessoa editando
+
         function renderListManager() {
             const key = document.getElementById('list-selector').value;
-            document.getElementById('list-items-container').innerHTML = listas[key].sort((a, b) => a.localeCompare(b, 'pt-BR')).map((item, idx) => `
+            _itensTela = listas[key].sort(_ordem).slice();
+            document.getElementById('list-items-container').innerHTML = _itensTela.map((item, idx) => `
                 <li class="p-4 flex justify-between items-center text-xs font-black uppercase tracking-widest text-slate-600" id="list-item-${idx}">
                     <span class="item-text">${item}</span>
                     <div class="flex gap-2">
@@ -2358,7 +2407,7 @@
 
         function removeListItem(key, idx) {
             if (key === 'colaboradores') return;
-            listas[key].splice(idx, 1);
+            listas[key] = listas[key].filter(x => x !== _itensTela[idx]);
             listas[key].sort((a, b) => a.localeCompare(b, 'pt-BR'));
             persistDataToFirebase();
             renderListManager();
@@ -2367,7 +2416,6 @@
 
         function editListItem(key, idx) {
             if (key === 'colaboradores') return;
-            const item = listas[key][idx];
             const listItem = document.getElementById(`list-item-${idx}`);
             const currentText = listItem.querySelector('.item-text').textContent;
             
@@ -2398,12 +2446,12 @@
                 return;
             }
             
-            if (listas[key].includes(newValue) && listas[key][idx] !== newValue) {
+            if (listas[key].includes(newValue) && _itensTela[idx] !== newValue) {
                 alert('Este item já existe na lista.');
                 return;
             }
             
-            listas[key][idx] = newValue;
+            listas[key] = listas[key].filter(x => x !== _itensTela[idx]).concat(newValue);
             listas[key].sort((a, b) => a.localeCompare(b, 'pt-BR'));
             persistDataToFirebase();
             renderListManager();
@@ -2457,6 +2505,7 @@
 
                     const confirmReplace = confirm("Este processo vai substituir TODOS os dados atuais. Deseja continuar?");
                     if (!confirmReplace) return;
+                    downloadBackup(); // cópia do estado atual antes de substituir
 
                     listas = {
                         convenios: Array.isArray(data.listas.convenios) ? data.listas.convenios.sort((a, b) => a.localeCompare(b, 'pt-BR')) : listas.convenios,
@@ -2467,7 +2516,7 @@
                     glosas = data.glosas;
                     pagamentos = data.pagamentos;
                     await loadColaboradoresFromAPI();
-                    await persistDataToFirebase();
+                    if (!(await persistDataToFirebase(true))) return;
 
                     updateDropdownsUI();
                     renderTable();

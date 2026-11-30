@@ -23,6 +23,7 @@
 //   config/modeloPropostaCli   textos padrão do PDF do orçamento (proposta para cliente)
 //   config/modeloPropostaMed   textos padrão do PDF da proposta de desconto ao médico
 //   config/modeloPropostaEmp   textos padrão do PDF da proposta à empresa
+//   agendados/{alvo}/{exame}   preços aprovados com vigência futura (vigencia.js) · rascVig/{usuario}/{exame} data no rascunho
 //   simulacoes/{id}            propostas salvas no simulador; tipo: 'lab' (laboratório), 'cli' (cliente), 'med' (médico), 'emp' (empresa)
 //   rascunhos/{alvo}/{usuario}/{chave}  edições ainda não enviadas (-1 = retirar da tabela)
 //   l2l/acessos/{id}           login do site L2L: laboratório apoiado (ou 'lamic', interno), sal e hash da senha
@@ -44,6 +45,7 @@ const ESTADO = {
   laboratorios: {},
   conveniados: {},
   propostas: {},
+  agendados: {},
   simulacoes: {},
   hierarquia: null,
   particular: null,
@@ -71,6 +73,7 @@ const CAMINHOS = {
   laboratorios: 'laboratorios',
   conveniados: 'conveniados',
   propostas: 'propostas',
+  agendados: 'agendados',
   simulacoes: 'simulacoes',
   hierarquia: 'config/hierarquia',
   particular: 'config/particular',
@@ -97,6 +100,7 @@ function sincronizarEstado() {
         if (chave === 'permitirCadastro') ESTADO[chave] = valor !== false;
         else if (chave === 'parametros') ESTADO[chave] = valor;
         else ESTADO[chave] = valor || {};
+        if (['exames', 'tabelas', 'laboratorios', 'conveniados', 'agendados'].includes(chave)) sobreporAgendados();   // preço com vigência vencida já vale
         if (faltam.has(chave)) { faltam.delete(chave); if (!faltam.size) resolve(); }
         else _ouvintes.forEach(fn => fn(chave));
       });

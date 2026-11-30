@@ -360,9 +360,13 @@ function openVaccineModal() {
     document.getElementById('modal-vacina').classList.add('active');
 }
 
+// Registros como estavam ao abrir o formulário (ver fbMesclarForm).
+let _vacOrig = null, _loteOrig = null;
+
 function editVaccine(id) {
     if (!checkPerm('criar_produtos')) return;
     const v = vaccines.find(x=>x.id==id); if(!v) return;
+    _vacOrig = { ..._fbClone(v), estoqueMinimo: v.estoqueMinimo || 5 }; // mesmo padrão aplicado pelo formulário
     document.getElementById('vac-id').value = v.id;
     document.getElementById('vac-nome').value = v.nome;
     document.getElementById('vac-mnemonico').value = v.mnemonico || '';
@@ -444,8 +448,8 @@ function saveVaccine(e) {
         // Marca explícita do 1º reforço que É a dose atual (esquema com 0 doses).
         doseAtual: somenteReforco && i === 0
     }));
-    const v = {
-        id: id ? Number(id) : Date.now(), nome: document.getElementById('vac-nome').value.toUpperCase(),
+    let v = {
+        id: id ? Number(id) : novoId(), nome: document.getElementById('vac-nome').value.toUpperCase(),
         mnemonico: document.getElementById('vac-mnemonico').value.toUpperCase().trim() || null,
         numDoses: n, intervalos: intervalosBase, intervaloDias: intervalosBase[0] || 0,
         reforcos,
@@ -466,6 +470,8 @@ function saveVaccine(e) {
     };
     const isNewVac = !id;
     const oldVac = isNewVac ? null : vaccines.find(x => x.id == v.id);
+    if (!isNewVac && !oldVac) { showNotification('Esta vacina foi excluída por outra pessoa. Nada foi gravado.', 'error'); return; }
+    if (oldVac) v = fbMesclarForm(_vacOrig, v, oldVac);
     const _reforcosStr = rs => rs.length ? rs.map((r, i) => `${reforcoLabel(i+1)}${r.meses ? ' após ' + r.meses + 'm' : ''}`).join(', ') : '—';
     const oldVacFlat = oldVac ? {...oldVac, intervalosStr: (oldVac.intervalos||[]).join('/') || '—', reforcoStr: _reforcosStr(getVaccineReforcos(oldVac)), doseUnicaStr: oldVac.doseUnica ? 'Sim' : 'Não'} : null;
     const newVacFlat = {...v, intervalosStr: (v.intervalos||[]).join('/') || '—', reforcoStr: _reforcosStr(reforcos), doseUnicaStr: v.doseUnica ? 'Sim' : 'Não'};
@@ -595,12 +601,12 @@ function addLote() {
     if (custoUnit != null && custoUnit < 0) { showNotification('O custo unitário não pode ser negativo.', 'error'); return; }
     if (quantidade <= 0) { showNotification('Informe a quantidade inicial do lote (maior que zero).', 'error'); return; }
     if (!currentLoteModalVaccineId) return;
-    const newId = Date.now();
+    const newId = novoId();
     const novoLote = { id: newId, vaccineId: currentLoteModalVaccineId, numero, fabricante, fabricanteNome, validade, status: 'aberto', fornecedor, nota };
     // Custo é gravado como unitário (valor de uma dose); o total é derivado
     if (custoUnit != null) novoLote.custoUnit = custoUnit;
     vaccineLots.push(novoLote);
-    stockMovements.push({ id: newId + 1, loteId: newId, vaccineId: currentLoteModalVaccineId, tipo: 'entrada', qtd: quantidade, motivo: 'Cadastro inicial', descarte: false, data: new Date().toISOString(), usuario: currentUser ? currentUser.nome : '—' });
+    stockMovements.push({ id: novoId(), loteId: newId, vaccineId: currentLoteModalVaccineId, tipo: 'entrada', qtd: quantidade, motivo: 'Cadastro inicial', descarte: false, data: new Date().toISOString(), usuario: currentUser ? currentUser.nome : '—' });
     const vacLote = vaccines.find(v => v.id == currentLoteModalVaccineId);
     logAudit('Criado', 'lote', String(currentLoteModalVaccineId), `Lote ${numero}`, `Vacina: ${vacLote ? vacLote.nome : '—'} | Validade: ${validade} | Qtd inicial: ${quantidade}${fabricanteNome ? ' | Fabricante: ' + fabricanteNome : ''}${fornecedor ? ' | Fornecedor: ' + fornecedor : ''}${nota ? ' | NF: ' + nota : ''}${custoUnit != null ? ' | Custo unitário: ' + fmtCusto(custoUnit) : ''}`);
     document.getElementById('novo-lote-fabricante').value = '';
@@ -943,6 +949,7 @@ function editLoteFromView() {
     document.getElementById('modal-view-lote').classList.remove('active');
     const l = vaccineLots.find(x => x.id == _viewLoteId);
     if (!l) return;
+    _loteOrig = _fbClone(l);
     document.getElementById('edit-lote-id').value = l.id;
     document.getElementById('edit-lote-fabricante').value = l.fabricante || '';
     document.getElementById('edit-lote-fabnome').value = l.fabricanteNome || '';
@@ -1029,18 +1036,15 @@ function salvarEdicaoLote() {
     if (!numero || !validade) { showNotification('Preencha o número e a validade.', 'error'); return; }
     if (custoUnit != null && custoUnit < 0) { showNotification('O custo unitário não pode ser negativo.', 'error'); return; }
     const idx = vaccineLots.findIndex(l => l.id == id);
-    if (idx === -1) return;
+    if (idx === -1) { showNotification('Este lote foi excluído por outra pessoa. Nada foi gravado.', 'error'); return; }
     const old = {...vaccineLots[idx]};
     const _oldUnit = (typeof getLoteCustoUnit === 'function') ? getLoteCustoUnit(old) : null;
-    vaccineLots[idx].fabricante = fabricante;
-    vaccineLots[idx].fabricanteNome = fabricanteNome;
-    vaccineLots[idx].numero = numero;
-    vaccineLots[idx].validade = validade;
-    vaccineLots[idx].fornecedor = fornecedor;
-    vaccineLots[idx].nota = nota;
+    Object.assign(vaccineLots[idx], fbMesclarForm(_loteOrig,
+        { id: old.id, fabricante, fabricanteNome, numero, validade, fornecedor, nota }, old));
     // Só mexe no custo se o usuário tem permissão de vê-lo — do contrário o
     // campo veio vazio por estar oculto e apagaria um valor já cadastrado.
-    if (podeCusto) {
+    const _unitAberto = _loteOrig && _loteOrig.id == id ? getLoteCustoUnit(_loteOrig) : undefined;
+    if (podeCusto && (_unitAberto === undefined || (_unitAberto ?? null) !== (custoUnit ?? null))) {
         // Formato legado (total + qtd) é descartado ao salvar — passa a valer o unitário
         delete vaccineLots[idx].custoTotal;
         delete vaccineLots[idx].custoQtd;

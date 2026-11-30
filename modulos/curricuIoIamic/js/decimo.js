@@ -570,7 +570,15 @@ function openAvosPopover(anchorEl, { opcoes, direito, valorAvo, jaPago, atual, o
 // Valor pago e encargos são sempre a conta do sistema, travados (readonly): o RH não negocia
 // o 13º parcela a parcela, então não há campo para digitar um valor diferente do sugerido.
 // A memória de cálculo (bx-calc) continua visível para auditoria mostrar de onde veio o número.
+// Parcelas de uma pessoa na competência, em forma comparável. O valor da parcela é calculado
+// sobre elas: se mudaram no banco, o valor na tela não vale mais.
+function assinatura13(lista, fid, ano) {
+    return canonico(lista.filter(x => x.funcionarioId === fid && Number(x.ano) === Number(ano))
+        .sort((a, b) => a.id < b.id ? -1 : 1));
+}
+
 function formDecimo(d) {
+    const vistos = JSON.parse(JSON.stringify(decimoState.decimos || []));   // base do cálculo desta janela
     const isEdit = !!d?.id;
     const ano = d?.ano || decimoState.ano;
 
@@ -971,7 +979,15 @@ function formDecimo(d) {
                 inssFaixas: decimoState.params.inssFaixas || INSS_FAIXAS_PADRAO
             }
         };
-        await DB.save(PATHS.decimos, isEdit ? d.id : null, reg);
+        const btnSave = m.footer.querySelector('[data-save]');
+        btnSave.disabled = true;
+        try {
+            await DB.saveSe(PATHS.decimos, [{ id: isEdit ? d.id : null, dados: reg }], lista =>
+                [...new Set([fid, isEdit ? d.funcionarioId : fid])].every(p => assinatura13(lista, p, ano) === assinatura13(vistos, p, ano)));
+        } catch (e) {
+            btnSave.disabled = false;
+            return toast(e.message || 'Erro ao lançar.', 'error', 9000);
+        }
 
         m.close();
         toast(isEdit ? 'Parcela atualizada.' : 'Parcela lançada — já consta na folha do mês.');
@@ -990,6 +1006,7 @@ function formDecimo(d) {
 // Quem já está quitado ou sem direito não aparece: oferecer a linha convidaria ao pagamento
 // em dobro, que é exatamente o risco que o abatimento do adiantamento existe para evitar.
 function formDecimoLote(sits) {
+    const vistos = JSON.parse(JSON.stringify(decimoState.decimos || []));   // base do cálculo desta janela
     const pz = prazos13(decimoState.ano);
     const h = hoje();
 
@@ -1152,8 +1169,8 @@ function formDecimoLote(sits) {
         });
         if (!ok) return;
 
-        for (const x of sel) {
-            await DB.save(PATHS.decimos, null, {
+        const itens = sel.map(x => ({
+            dados: {
                 funcionarioId: x.sit.funcionario.id,
                 ano: Number(decimoState.ano),
                 tipo: tipoEl.value,
@@ -1175,7 +1192,17 @@ function formDecimoLote(sits) {
                     inss: x.calc.inss, liquido: x.calc.liquido,
                     inssFaixas: decimoState.params.inssFaixas || INSS_FAIXAS_PADRAO
                 }
-            });
+            }
+        }));
+        const btnSave = m.footer.querySelector('[data-save]');
+        btnSave.disabled = true;
+        try {
+            // Uma gravação só: ou entram todas as parcelas, ou nenhuma.
+            await DB.saveSe(PATHS.decimos, itens, lista => itens.every(({ dados: r }) =>
+                assinatura13(lista, r.funcionarioId, r.ano) === assinatura13(vistos, r.funcionarioId, r.ano)));
+        } catch (e) {
+            btnSave.disabled = false;
+            return toast(e.message || 'Erro ao lançar.', 'error', 9000);
         }
         m.close();
         toast(`${sel.length} parcela(s) lançada(s) — já constam na folha.`);

@@ -11,6 +11,7 @@ let _cqCadBusca = '';
 let _cqTesteFormId = null;
 let _cqTesteFormTab = 'config';
 let _cqTesteDraft = null;
+let _cqTesteOrig = null;   // cópia do teste quando o formulário foi aberto (para não regravar campos não mexidos)
 
 const CQ_TIPOS_ANALITO = { quantitativo: 'Quantitativo', qualitativo: 'Qualitativo', semiquantitativo: 'Semiquantitativo' };
 const CQ_TIPOS_MATERIAL = {
@@ -3844,6 +3845,7 @@ function cqTesteForm(id, aba, opts = {}) {
   _cqTesteAnalitoFixo = anFixo ? anFixo.id : null;
   _cqTesteFormId = id || null;
   _cqTesteFormTab = aba || 'config';
+  _cqTesteOrig = t ? JSON.parse(JSON.stringify(t)) : null;
   _cqTesteDraft = t ? JSON.parse(JSON.stringify(t)) : {
     unidadeId: _cqUnidadeAtivaId(), analitoId: '', ativoId: null, sistemaAnalitico: '', metodo: '', niveis: [1, 2],
     materialId: '', lotesAtivos: {}, frequencia: { tipo: 'por_corrida', vezesDia: 1 }, regrasPreset: 'westgard_n2',
@@ -4257,6 +4259,14 @@ async function cqTesteSalvar() {
   _cqTesteCapturar();
   const d = _cqTesteDraft;
   const antes = _cqTesteFormId ? cqState.config.testes[_cqTesteFormId] : null;
+  // Campo não mexido neste formulário: vale o valor atual (outra estação pode tê-lo alterado)
+  if (antes && _cqTesteOrig?.id === antes.id) {
+    const igual = (a, b) => JSON.stringify(CQEngine.canonico(a ?? null)) === JSON.stringify(CQEngine.canonico(b ?? null));
+    new Set([...Object.keys(_cqTesteOrig), ...Object.keys(antes)]).forEach(k => {
+      if (!igual(d[k], _cqTesteOrig[k])) return;
+      if (antes[k] === undefined) delete d[k]; else d[k] = JSON.parse(JSON.stringify(antes[k]));
+    });
+  }
   if (!d.analitoId) { showToast('Selecione o analito.', 'error'); return; }
   if (!d.ativoId && !d.sistemaAnalitico) { showToast('Selecione o equipamento ou sistema analítico (vinculado no cadastro do analito).', 'error'); return; }
   if (!antes && !_cqEquipsDoAnalito(_cqAnalito(d.analitoId)).some(o => _cqEquipChave(o.value) === _cqEquipChave(d.ativoId ? 'a:' + d.ativoId : 'm:' + d.sistemaAnalitico))) {
@@ -4309,7 +4319,7 @@ async function cqTesteSalvar() {
       if (!(await _cqSalvarRegistro('testes', rec))) return false;
       showToast(antes ? 'Teste atualizado.' : qual ? 'Teste cadastrado.' : 'Teste cadastrado. Cadastre agora os alvos (média e DP) de cada nível.', 'success');
       _cqTesteFormId = rec.id;
-      _cqTesteDraft = JSON.parse(JSON.stringify(rec));
+      _cqTesteDraft = JSON.parse(JSON.stringify(rec)); _cqTesteOrig = JSON.parse(JSON.stringify(rec));
       _cqTesteFormTab = antes || qual ? 'config' : 'alvos';
       document.getElementById('cq-drawer-title').dataset.teste = String(rec.id);
       _cqTesteRender();
@@ -4354,7 +4364,7 @@ function cqTesteReiniciarHistorico() {
       rec.reinicioHistorico = CQEngine.chaveTempo(_cqNowLocal()) + '_zzzzz';
       _cqTrilhaAdd(rec, 'reinicio_historico', `Histórico das regras reiniciado: ${j}`);
       if (!(await _cqSalvarRegistro('testes', rec))) return false;
-      _cqTesteDraft = JSON.parse(JSON.stringify(rec));
+      _cqTesteDraft = JSON.parse(JSON.stringify(rec)); _cqTesteOrig = JSON.parse(JSON.stringify(rec));
       _cqTesteRender();
       showToast('Histórico reiniciado.', 'success');
       return true;
@@ -4461,7 +4471,10 @@ async function cqAlvoCalcular() {
   const mesDe = CQEngine.mesesAnteriores(mesAte, meses)[meses - 1];
   const el = document.getElementById('cq-alvo-calc-res');
   el.innerHTML = '<div class="cq-nota">Carregando resultados…</div>';
-  const res = (await cqResultadosPeriodo(u, t.id, mesDe, mesAte, { forcar: true }))
+  let lidos;
+  try { lidos = await cqResultadosPeriodo(u, t.id, mesDe, mesAte, { forcar: true, estrito: true }); }
+  catch (e) { el.innerHTML = '<div class="cq-alerta-box">Falha ao ler os resultados: nada foi calculado. Tente novamente.</div>'; return; }
+  const res = lidos
     .filter(r => Number(r.nivel) === Number(ctx.nivel) && r.loteControleId === ctx.loteId && !r.invalidado && !r.excluido && r.decisao !== 'R' && Number.isFinite(r.valor));
   // CV de referência: alvo estabelecido mais recente do mesmo nível em outro lote
   const anteriores = Object.values(cqState.alvos[t.id] || {}).filter(a => Number(a.nivel) === Number(ctx.nivel) && a.loteControleId !== ctx.loteId && ['estabelecido', 'cumulativo'].includes(a.origem))

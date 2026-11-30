@@ -209,6 +209,7 @@ function _ocApplyData(d) {
   });
   ocState.ocorrencias = ocs;
   const c = d?.catalogos;
+  _ocCatBase = JSON.parse(JSON.stringify(c || {}));
   if (c && typeof c === 'object') {
     ['causasRaiz', 'metodosDetec', 'criteriosLiberacao', 'motivosRetirada'].forEach(k => {
       if (Array.isArray(c[k])) ocState.catalogos[k] = c[k];
@@ -258,21 +259,38 @@ function _ocNormalizar(oc) {
   return oc;
 }
 
+// Grava por transação, mesclando com o que está no banco: ações, anexos e trilha de outra pessoa não se perdem.
+// oc._base = versão da qual partiu a edição (guardada por _ocClone); sem _base = ocorrência nova.
 async function _ocPersistir(oc) {
   oc.atualizadoEm = _ocAgora();
-  ocState.ocorrencias[oc.id] = oc;
-  await window.dbSave(`${OC_KEY}/ocorrencias/${oc.id}`, oc);
+  const local = JSON.parse(JSON.stringify(oc)), base = oc._base || null;
+  const res = await window.dbMutar(`${OC_KEY}/ocorrencias/${oc.id}`, cur => {
+    if (!cur) return base ? null : local;   // editada aqui, mas excluída por outra pessoa: não recria
+    const atual = _ocNormalizar(JSON.parse(JSON.stringify({ ...cur, id: oc.id })));
+    const novo = _ocNormalizar(JSON.parse(JSON.stringify(window.dbMesclar(base || {}, local, atual))));
+    _ocAtualizarStatus(novo);
+    return JSON.parse(JSON.stringify(novo));
+  });
+  if (!res.ok || !res.valor) {
+    showToast(res.ok ? 'Esta ocorrência foi excluída por outra pessoa. Nada foi salvo.' : 'Falha ao salvar a ocorrência: a alteração NÃO foi gravada. Tente novamente.', 'error');
+    throw new Error('ocorrência não gravada');
+  }
+  return (ocState.ocorrencias[oc.id] = _ocNormalizar({ ...res.valor, id: oc.id }));
 }
 
-function _ocSalvarCatalogos() {
-  if (_ocFirebaseReady) window.dbSave(`${OC_KEY}/catalogos`, ocState.catalogos);
+let _ocCatBase = {};   // catálogos na última leitura do banco
+async function _ocSalvarCatalogos() {
+  if (!_ocFirebaseReady) return;
+  const base = _ocCatBase, local = JSON.parse(JSON.stringify(ocState.catalogos));
+  const res = await window.dbMutar(`${OC_KEY}/catalogos`, cur => window.dbMesclar(base, local, cur || {}, 'tudo'));
+  if (!res.ok) showToast('Falha ao salvar o catálogo. Recarregue a página.', 'error');
 }
 
 async function _ocProximoNumero() {
   const ano = new Date().getFullYear();
   const n = await window.dbTransaction(`${OC_KEY}/seq/${ano}`, v => (Number(v) || 0) + 1);
-  const seq = n || (Object.values(ocState.ocorrencias).filter(o => (o.numero || '').startsWith(`OC-${ano}-`)).length + 1);
-  return `OC-${ano}-${String(seq).padStart(3, '0')}`;
+  if (!n) { showToast('Não foi possível gerar o número da ocorrência. Nada foi salvo; tente novamente.', 'error'); throw new Error('sem número'); }
+  return `OC-${ano}-${String(n).padStart(3, '0')}`;
 }
 
 // ── HELPERS ───────────────────────────────────────────────────
@@ -281,7 +299,12 @@ function _ocEsc(s) {
   if (s === null || s === undefined) return '';
   return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
-function _ocClone(o) { return o ? _ocNormalizar(JSON.parse(JSON.stringify(o))) : null; }
+function _ocClone(o) {
+  if (!o) return null;
+  const c = _ocNormalizar(JSON.parse(JSON.stringify(o)));
+  Object.defineProperty(c, '_base', { value: JSON.parse(JSON.stringify(c)), enumerable: false });
+  return c;
+}
 function _ocAgora() { return new Date().toISOString(); }
 function _ocPad(n) { return String(n).padStart(2, '0'); }
 function _ocNowLocal() {
@@ -444,7 +467,7 @@ function _ocAtualizarStatus(oc) {
 async function _ocCommit(oc, msg, opts = {}) {
   _ocAtualizarStatus(oc);
   const draft = opts.manterDraft ? _ocCapturarDraft() : null;
-  await _ocPersistir(oc);
+  oc = await _ocPersistir(oc);   // falha: avisa e interrompe (nada depois roda)
   if (_ocViewId === oc.id && document.getElementById('modal-oc-view')?.classList.contains('open')) {
     _ocRenderView(oc, opts.tab || _ocViewTab);
     if (draft) _ocRestaurarDraft(draft);
@@ -2376,8 +2399,11 @@ function ocExcluir(id) {
       if (!motivo) { showToast('Informe o motivo da exclusão.', 'error'); return false; }
       if (_ocVal('oc-prompt-conf') !== oc.numero) { showToast('Número de confirmação incorreto.', 'error'); return false; }
       const snapshot = ocState.ocorrencias[id];
-      await window.dbSave(`${OC_KEY}/exclusoes/${id}`, { snapshot, motivo, ..._ocAssinatura() });
-      const ok = await window.dbRemove(`${OC_KEY}/ocorrencias/${id}`);
+      // cópia e exclusão numa gravação só: tudo ou nada
+      const ok = await window.dbUpdate({
+        [`${OC_KEY}/exclusoes/${id}`]: { snapshot, motivo, ..._ocAssinatura() },
+        [`${OC_KEY}/ocorrencias/${id}`]: null,
+      });
       if (!ok) { showToast('Falha ao excluir. Tente novamente.', 'error'); return false; }
       delete ocState.ocorrencias[id];
       otCloseModal('modal-oc-view');
@@ -2409,8 +2435,8 @@ function _ocPrompt({ titulo, subtitulo, html, confirmar, cor, onConfirm }) {
 }
 
 async function ocPromptConfirmar() {
-  if (!_ocPromptCb) return;
   const btn = document.getElementById('oc-prompt-confirm');
+  if (!_ocPromptCb || btn.disabled) return;
   btn.disabled = true;
   try {
     const ok = await _ocPromptCb();

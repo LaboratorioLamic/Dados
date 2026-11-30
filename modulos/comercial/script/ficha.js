@@ -8,7 +8,7 @@
 // os campos digitáveis ficam em seções estáticas para não perder o foco.
 
 let _fx = null, _fxOrig = null, _fxId = null;
-let _fxAba = 'valores', _fxTab = {}, _fxArred = '0';   // _fxArred: múltiplo para arredondar os valores recomendados ('0' = não arredonda)         // _fxTab: idTabela → preço editado (null = retirar)
+let _fxAba = 'valores', _fxTab = {}, _fxVig = '', _fxVigOrig = '', _fxVigTab = {}, _fxVigTabOrig = '{}', _fxArred = '0';   // _fxVig: data de vigência dos preços alterados ('' = ao aprovar) · _fxArred: múltiplo para arredondar os valores recomendados ('0' = não arredonda)         // _fxTab: idTabela → preço editado (null = retirar)
 
 const ABAS_FICHA = [
   ['valores', 'Valores', 'fa-tag'],
@@ -21,7 +21,7 @@ const ABAS_FICHA = [
 function abrirFicha(id, aba = 'valores') {
   const e = ESTADO.exames[id];
   if (!e) return;
-  _fxId = id; _fxFonte = null; _fxNovoItem = false; _fxEditPreco = false; _fxFixoEd = null; _fxAba = aba; _fxTab = {}; _fxRasc = {}; _fxArred = '0';
+  _fxId = id; _fxFonte = null; _fxNovoItem = false; _fxEditPreco = false; _fxFixoEd = null; _fxAba = aba; _fxTab = {}; _fxRasc = {}; _fxArred = '0'; _fxVig = _fxVigOrig = ''; _fxVigTab = {}; _fxVigTabOrig = '{}';
   _fxOrig = JSON.parse(JSON.stringify(e));
   _fx = JSON.parse(JSON.stringify(e));
   _fx.extras = extrasExame(_fx).map(x => ({ ...x }));
@@ -42,6 +42,7 @@ function abrirFicha(id, aba = 'valores') {
             <input id="fx-preco" type="text" inputmode="numeric" autocomplete="off" value="${moedaCampo(e.precoPraticado)}" ${editar ? '' : 'disabled'} oninput="mascaraMoeda(this);_fx.precoPraticado=lerMoeda(this.value)||null;atualizarFicha()" onfocus="this.select()">
             <div class="m" id="fx-st"></div><div class="delta" id="fx-preco-d"></div><div id="fx-preco-pend"></div></div></div>
         <div id="fx-arred">${htmlArredFicha()}</div>
+        <div id="fx-vig"></div>
         <div id="fx-sist"></div>
         <div id="fx-comp" style="margin-top:12px"></div>
         ${pode('tabelas') ? `<div class="sec-t"><i class="fa-solid fa-table-list"></i>Outras tabelas de preço</div><div id="fx-tabs"></div>` : ''}
@@ -66,8 +67,9 @@ function abrirFicha(id, aba = 'valores') {
   carregarHistoricoExame(id);
   if (pode('instrucoes')) desenharCatalogoFicha(id);
   // preço praticado já em proposta pendente: travado (a proposta aparece no aviso acima, com o link)
+  document.getElementById('fx-preco-pend').innerHTML = chipAgendado('particular', id);
   const pp = propPendente('particular', id), ip = document.getElementById('fx-preco');
-  if (pp && ip) { ip.disabled = true; ip.title = 'Em proposta aguardando aprovação: altere na proposta'; document.getElementById('fx-preco-pend').innerHTML = htmlTravaProposta(pp);
+  if (pp && ip) { ip.disabled = true; ip.title = 'Em proposta aguardando aprovação: altere na proposta'; document.getElementById('fx-preco-pend').innerHTML = htmlTravaProposta(pp) + ' ' + chipAgendado('particular', id);
     // sem praticado: o valor aguardando aprovação aparece no lugar de "Sem preço"
     if (_fx.precoPraticado == null && pp.para != null) { ip.value = moedaCampo(pp.para); ip.style.color = 'var(--amber)'; atualizarFicha(); } }
   carregarRascFicha(id);
@@ -79,12 +81,15 @@ let _fxRasc = {};
 async function carregarRascFicha(id) {
   if (!usuarioAtual() || !(pode('exames', 'editar') || pode('tabelas', 'editar'))) return;
   const alvos = ['particular', ...(pode('tabelas') ? tabelasLista(false).map(t => t.id) : [])];
-  await Promise.all(alvos.map(a => carregarRascunho(a)));
+  await Promise.all([...alvos.map(a => carregarRascunho(a)), carregarVigRasc()]);
   // ficha trocada, fechada ou já editada enquanto carregava: não mexe
   if (_fxId !== id || !document.getElementById('fx-rodape') || mudancasPrecoFicha().length) return;
   alvos.forEach(a => { if (id in rasc(a) && !propPendente(a, id)) _fxRasc[a] = rasc(a)[id]; });
   const n = Object.keys(_fxRasc).length;
   if (!n) return;
+  _fxVig = _fxVigOrig = vigGeral(id);
+  Object.keys(_fxRasc).forEach(a => { const x = vigExc(id, a); if (x) _fxVigTab[a] = x; });
+  _fxVigTabOrig = JSON.stringify(_fxVigTab);
   Object.entries(_fxRasc).forEach(([a, v]) => {
     if (a !== 'particular') { _fxTab[a] = v; return; }
     _fx.precoPraticado = v;
@@ -97,7 +102,7 @@ async function carregarRascFicha(id) {
 // Alvos que estavam no rascunho e voltaram ao valor publicado na ficha
 const rascDesfeitosFicha = precos => Object.keys(_fxRasc).filter(a => !precos.some(m => m.alvo === a));
 // Preços da ficha diferentes do que já está no rascunho
-const rascMudouFicha = precos => rascDesfeitosFicha(precos).length > 0
+const rascMudouFicha = precos => rascDesfeitosFicha(precos).length > 0 || (precos.length > 0 && (_fxVig !== _fxVigOrig || JSON.stringify(_fxVigTab) !== _fxVigTabOrig))
   || precos.some(m => !(m.alvo in _fxRasc) || (m.para == null) !== (_fxRasc[m.alvo] == null) || (m.para != null && Math.abs(m.para - _fxRasc[m.alvo]) > 0.004));
 
 function desenharAbasFicha() {
@@ -158,12 +163,29 @@ function margemTabFicha(id) {
   definirTabFicha(id, arredFicha(v), true);
 }
 function refTabFicha(id) {
-  const part = partBaseFicha(), t = ESTADO.tabelas[id];
+  const part = partBaseFicha(id), t = ESTADO.tabelas[id];
   if (!part) return toast('Exame sem preço praticado', 'erro');
   definirTabFicha(id, arredFicha(Math.round(part * (1 - calcular(_fx, null, t).descRef))), true);
 }
 // Particular de referência para as outras tabelas: o valor em proposta aguardando aprovação tem prioridade sobre o praticado
-const partBaseFicha = () => { const pp = propPendente('particular', _fxId); return pp?.para ?? _fx.precoPraticado ?? null; };
+// e o agendado vale quando já estiver em vigor na data escolhida; com data posterior à escolhida, a base é o preço atual
+function precoFicha(vig = vigEfetiva(_fxVigTab.particular, _fxVig)) {
+  const pp = propPendente('particular', _fxId), atual = _fx.precoPraticado ?? null;
+  return pp?.para != null && (atual == null || !vigFutura(pp.vig) || (vig && pp.vig <= vig)) ? pp.para : atual;
+}
+// tid: tabela cuja sugestão está sendo calculada (cada uma pode ter a sua data)
+function partBaseFicha(tid) {
+  const vig = vigEfetiva(_fxVigTab[tid], _fxVig), ag = agendado('particular', _fxId), p = precoFicha(vig);
+  return ag?.para != null && vig && ag.vig <= vig && p === (_fxOrig.precoPraticado ?? null) ? ag.para : p;
+}
+function vigFicha(v) {
+  _fxVig = v;
+  atualizarFicha();
+}
+function vigFichaTab(alvo, v) {
+  if (v) _fxVigTab[alvo] = v; else delete _fxVigTab[alvo];
+  atualizarFicha();
+}
 // Arredondamento dos valores recomendados (Usar sugerido, margem alvo e desconto de referência)
 const arredFicha = v => v != null && _fxArred !== '0' ? Math.max(+_fxArred, Math.round(v / +_fxArred) * +_fxArred) : v;   // múltiplo mais próximo
 const htmlArredFicha = () => `<div class="pp-arred"><span><i class="fa-solid fa-coins"></i>Arredondar</span><div class="seg">${ARRED_CMP.map(v =>
@@ -183,18 +205,20 @@ function unilabFicha(sist, publicado, temSistema = true) {
 
 // Margem, piso, desconto e delta de cada tabela (sem recriar os campos)
 function atualizarTabsFicha() {
-  const part = partBaseFicha();
   tabelasLista(false).forEach(t => {
+    const part = partBaseFicha(t.id);
     const sEl = document.getElementById('fxt-s-' + t.id);
     if (!sEl) return;
     const p = precoTabFicha(t.id), c = p != null ? calcular(_fx, p, t) : null, salvo = t.precos?.[_fxId] ?? null, ed = t.id in _fxTab;
     sEl.innerHTML = p == null ? (part && calcular(_fx, null, t).descRef ? `ref. ${fmt(arredFicha(Math.round(part * (1 - calcular(_fx, null, t).descRef))))}` : '')
       : `${c.semCusto ? 'sem custo' : `<span style="color:${c.status === 'r' ? 'var(--red)' : 'inherit'}">margem ${pct(c.margem)}</span>`} · piso ${pct(c.min, 0)}${part ? ` · desc. ${pct(1 - p / part)}` : ''}`;
+    sEl.innerHTML += chipAgendado(t.id, _fxId) ? `<div>${chipAgendado(t.id, _fxId)}</div>` : '';
     sEl.innerHTML += `<div>${unilabFicha(t.sistema?.[_fxId] ?? null, salvo, !!t.sistema)}</div>`;
     document.getElementById('fxt-pi-' + t.id).className = `price-in ${ed ? 'on' : ''}`;
     const d = ed && p != null && salvo != null ? p - salvo : 0;
     document.getElementById('fxt-d-' + t.id).innerHTML = !ed ? '' : salvo == null ? '<span class="delta-dn">entra na tabela</span>' : p == null ? '<span class="delta-up">sai da tabela</span>'
       : `<span class="${d > 0 ? 'delta-dn' : 'delta-up'}">${d > 0 ? '+' : ''}${fmt(d)} (${d > 0 ? '+' : ''}${pct(d / salvo)})</span>`;
+    if (ed) document.getElementById('fxt-d-' + t.id).innerHTML += ` ${htmlVigBt(_fxVigTab[t.id] || '', _fxVig, 'vigFichaTab', t.id)}`;
   });
 }
 
@@ -269,7 +293,7 @@ function metaFicha() {
 // ── Seções dinâmicas ──────────────────────────────────────────
 function atualizarFicha() {
   // com proposta Particular pendente, status, composição e sugestões partem do valor aguardando aprovação
-  const e = _fx, preco = partBaseFicha(), c = calcular(e, preco);
+  const e = _fx, preco = precoFicha(), c = calcular(e, preco);
   const alertas = [];
   if (c.semCusto) alertas.push(['x', 'fa-circle-question', '<b>Custo do teste não informado.</b> Sem ele a margem é desconhecida.']);
   if (c.status === 'r') alertas.push(['r', 'fa-circle-xmark', `Margem ${pct(c.margem)} abaixo do mínimo de ${pct(c.min)}. Preço mínimo viável: <b>${fmt(c.minimo)}</b>.`]);
@@ -304,7 +328,11 @@ function atualizarFicha() {
   // Valores: variação do praticado, tabelas, hierarquia, abas e rodapé
   const o = _fxOrig.precoPraticado, d = preco && o ? preco - o : 0;
   document.getElementById('fx-preco-d').innerHTML = Math.abs(d) > 0.004 ? `<span class="${d > 0 ? 'delta-dn' : 'delta-up'}">${d > 0 ? '+' : ''}${fmt(d)} (${d > 0 ? '+' : ''}${pct(d / o)}) · era ${fmt(o)}</span>` : '';
+  if (mudancasPrecoFicha().some(m => m.alvo === 'particular')) document.getElementById('fx-preco-d').innerHTML += ` ${htmlVigBt(_fxVigTab.particular || '', _fxVig, 'vigFichaTab', 'particular')}`;
   document.querySelector('#fx-preco')?.closest('.pbox').classList.toggle('mud', Math.abs(d) > 0.004);
+  const vigEl = document.getElementById('fx-vig');
+  if (vigEl && !vigEl.contains(document.activeElement)) vigEl.innerHTML = mudancasPrecoFicha().length ? htmlVig(_fxVig, 'vigFicha') : '';
+  else if (vigEl) setTimeout(() => { if (document.getElementById('fx-vig') === vigEl) vigEl.innerHTML = mudancasPrecoFicha().length ? htmlVig(_fxVig, 'vigFicha') : ''; }, 0);
   atualizarTabsFicha();
   const qs = quebrasHierarquia(_fxId, (a, k) => a === 'particular' ? _fx.precoPraticado || null : precoTabFicha(a));
   document.getElementById('fx-hier').innerHTML = qs.length ? `<div class="alert a" style="margin-top:10px"><i class="fa-solid fa-stairs"></i><div><b>Quebra a hierarquia de valor</b>${qs.map(q => `<div>${esc(textoQuebra(q))}</div>`).join('')}</div></div>` : '';
@@ -645,6 +673,10 @@ async function salvarFicha(modo) {
       definirRasc(ctxAlvo(m.alvo), k, m.para);
       await gravarRasc(m.alvo);
     }
+    const vigs = { [k]: precos.length ? _fxVig : '' };
+    precos.forEach(m => { const x = _fxVigTab[m.alvo] || ''; vigs[`${m.alvo}|${k}`] = vigEfetiva(x, _fxVig) === _fxVig ? '' : x; });
+    desfeitos.forEach(a => { vigs[`${a}|${k}`] = ''; });
+    await gravarVigRasc(vigs);
     // valor devolvido ao publicado: sai do rascunho
     for (const a of desfeitos) { definirRasc(ctxAlvo(a), k, undefined); await gravarRasc(a); }
     // Enviar proposta: abre o rascunho de exames já neste exame, para conferir e confirmar

@@ -128,6 +128,9 @@ function goToPatientsPage(page) {
     renderPatients(false);
 }
 
+// Paciente como estava ao abrir o formulário (ver fbMesclarForm).
+let _pacOrig = null;
+
 function openPatientModal(id = null) {
     if (id && !checkPerm('editar_paciente')) return;
     if (!id && !checkPerm('adicionar_paciente')) return;
@@ -139,6 +142,7 @@ function openPatientModal(id = null) {
     if(id) {
         const p = patients.find(x=>x.id==id);
         if(p){
+            _pacOrig = _fbClone(p);
             document.getElementById('pac-id').value = p.id; document.getElementById('pac-nome').value = p.nome;
             document.getElementById('pac-cpf').value = p.cpf; document.getElementById('pac-dtnasc').value = p.dtNasc;
             document.getElementById('pac-contato').value = formatPhone(p.contato); document.getElementById('pac-responsavel').value = p.responsavel || '';
@@ -416,8 +420,8 @@ function checkUnderage() {
 function savePatient(e) {
     e.preventDefault();
     const id = document.getElementById('pac-id').value;
-    const p = {
-        id: id ? Number(id) : Date.now(), nome: document.getElementById('pac-nome').value.toUpperCase(),
+    let p = {
+        id: id ? Number(id) : novoId(), nome: document.getElementById('pac-nome').value.toUpperCase(),
         cpf: document.getElementById('pac-cpf').value, dtNasc: document.getElementById('pac-dtnasc').value,
         genero: document.getElementById('pac-genero').value,
         contato: document.getElementById('pac-contato').value.replace(/\D/g,''), responsavel: document.getElementById('pac-responsavel').value.toUpperCase(),
@@ -426,6 +430,8 @@ function savePatient(e) {
     };
     const isNewPac = !id;
     const oldPac = isNewPac ? null : patients.find(x => x.id == p.id);
+    if (!isNewPac && !oldPac) { showNotification('Este paciente foi excluído por outra pessoa. Nada foi gravado.', 'error'); return; }
+    if (oldPac) p = fbMesclarForm(_pacOrig, p, oldPac);
     // Cadastro passou pelo formulário (que já exige responsável se menor de idade) — dados não estão mais incompletos.
     if (oldPac && oldPac.dadosIncompletos) p.dadosIncompletos = false;
 

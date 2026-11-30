@@ -1172,7 +1172,7 @@ function _renderForm() {
             <div class="reu-f"><span>Participantes <small class="reu-muted" id="reuFPartN">(${f.participantes.length})</small></span><div class="reu-pchips" id="reuFPart">${usersHtml}</div></div>
             <div class="reu-f"><span>Vínculos</span><div class="reu-links">${linksHtml}<button type="button" class="reu-chip reu-chip--add" onclick="reuOpenLinkPicker('form')"><i class="fas fa-link"></i> Vincular card</button></div></div>
             <label class="reu-f"><span>Descrição</span><textarea rows="3" placeholder="Objetivo da reunião..." oninput="reuF('descricao',this.value)">${_esc(f.descricao || '')}</textarea></label>
-            <div class="reu-f"><span>Cor</span><div class="reu-colors">${COLORS.map(c => `<button type="button" class="${f.cor === c ? 'on' : ''}" style="background:${c}" onclick="reuF('cor','${c}');reuRerenderForm()"></button>`).join('')}</div></div>
+            <div class="reu-f"><span>Cor</span><div class="reu-colors">${COLORS.map(c => `<button type="button" class="${f.cor === c ? 'on' : ''}" style="background:${c}" onclick="reuF('cor','${c}');reuRerenderForm()"></button>`).join('')}${_corCustomHtml(f.cor)}</div></div>
         </div>
         <div class="reu-modal-foot">
             ${_editId && _canDelete(_data[_editId]) ? `<button class="reu-btn reu-btn--danger" onclick="reuDelete('${_esc(_editId)}')"><i class="fas fa-trash"></i> Excluir</button>` : ''}
@@ -1184,6 +1184,14 @@ function _renderForm() {
     reuMeetHint();
 }
 
+// Cor fora da paleta padrão: seletor nativo; a cor escolhida fica no próprio botão
+function _corCustomHtml(cor) {
+    const custom = /^#[0-9a-f]{6}$/i.test(cor || '') && !COLORS.includes(cor);
+    return `<label class="reu-color-custom${custom ? ' on' : ''}" title="Cor personalizada"${custom ? ` style="background:${cor}"` : ''}>
+        <i class="fas fa-palette"></i>
+        <input type="color" aria-label="Cor personalizada" value="${/^#[0-9a-f]{6}$/i.test(cor || '') ? cor : COLORS[0]}" oninput="reuF('cor',this.value)" onchange="reuF('cor',this.value);reuRerenderForm()">
+    </label>`;
+}
 function reuF(k, v) { _form[k] = v; }
 function reuFRec(k, v) { _form.recorrencia[k] = v; if (k === 'tipo') _renderForm(); }
 function reuFToggleWd(i) {
@@ -1414,7 +1422,7 @@ const PRESENCA = {
 
 const _SHORTCUTS = [
     ['Adicionar', [['Shift + Enter', 'nova linha de texto abaixo'], ['Ctrl + Enter', 'nova tarefa abaixo'], ['Alt + Enter', 'novo tópico'], ['Enter', 'quebra de linha no texto (mantém o marcador)']]],
-    ['Linha', [['End', 'marcar / desmarcar tarefa'], ['Shift + End', 'alternar texto ↔ tarefa'], ['Shift + ↑ / ↓', 'mover para cima / baixo'], ['Shift + →', 'virar subitem'], ['Shift + ←', 'subir nível'], ['Tab / Shift + Tab', 'marcador • no texto (mais / menos nível)'], ['Shift + Del', 'excluir item'], ['Backspace (vazio)', 'excluir linha vazia'], ['↑ / ↓', 'navegar entre linhas'], ['Ctrl + M', 'marcadores']]],
+    ['Linha', [['End', 'marcar / desmarcar tarefa'], ['Shift + End', 'alternar texto ↔ tarefa'], ['Shift + ↑ / ↓', 'mover para cima / baixo'], ['Shift + →', 'virar subitem'], ['Shift + ←', 'subir nível'], ['Tab / Shift + Tab', 'marcador • no texto (mais / menos nível)'], ['Shift + Del', 'excluir item'], ['Backspace (vazio)', 'excluir linha vazia'], ['↑ / ↓', 'navegar entre linhas'], ['Ctrl + B', 'negrito na linha'], ['Ctrl + M', 'marcadores']]],
     ['Geral', [['Ctrl + Z', 'desfazer'], ['Ctrl + Shift + Z / Ctrl + Y', 'refazer']]]
 ];
 function reuShowShortcuts(btn) {
@@ -2788,7 +2796,7 @@ function _blockRow(r, tp, node, ed, opts) {
     const prog = task && hasKids ? _taskProgress(node) : null;
     const nAnx = Object.keys(it.anexos || {}).length;
     const depth = opts.flat ? 0 : node.depth;
-    return `<div class="reu-blk ${task ? 'is-task' : 'is-text'} ${task && it.checked ? 'done' : ''} ${opts.ctx ? 'is-ctx' : ''}" style="--d:${depth}" data-bid="${it._id}">
+    return `<div class="reu-blk ${task ? 'is-task' : 'is-text'} ${it.negrito ? 'is-bold' : ''} ${task && it.checked ? 'done' : ''} ${opts.ctx ? 'is-ctx' : ''}" style="--d:${depth}" data-bid="${it._id}">
         ${ed && opts.dnd ? `<span class="reu-blk-grip" title="Arraste para mover · solte sobre outra linha para virar subitem" onpointerdown="reuBlkDragStart(event,'${tp}','${it._id}')"><i class="fas fa-grip-vertical"></i></span>` : ''}
         ${ed ? `<button class="reu-blk-type" title="${task ? 'Converter em texto' : 'Converter em tarefa'}" onclick="reuItemSet('${ip}','tipo','${task ? 'texto' : 'tarefa'}')"><i class="fas ${task ? 'fa-paragraph' : 'fa-square-check'}"></i></button>` : ''}
         <button class="reu-blk-caret ${hasKids ? '' : 'is-empty'}" ${hasKids ? `onclick="reuToggleCollapse('${it._id}')"` : 'tabindex="-1"'}><i class="fas fa-chevron-${col ? 'right' : 'down'}"></i></button>
@@ -2981,6 +2989,7 @@ function reuPopBlock(btn, tp, bid) {
     const anchor = `document.querySelector('[data-bid=&quot;${bid}&quot;]')`;
     _openPop(btn, _menuHtml([
         { label: task ? 'Converter em texto' : 'Converter em tarefa', icon: task ? 'fa-paragraph' : 'fa-square-check', fn: `reuClosePop();reuItemSet('${tp}/itens/${bid}','tipo','${task ? 'texto' : 'tarefa'}')` },
+        { label: it.negrito ? 'Remover negrito' : 'Negrito (Ctrl+B)', icon: 'fa-bold', on: !!it.negrito, fn: `reuClosePop();reuItemSet('${tp}/itens/${bid}','negrito',${it.negrito ? 'null' : 'true'})` },
         depth < MAX_DEPTH - 1 ? { label: 'Adicionar subitem', icon: 'fa-turn-down', fn: `reuClosePop();reuItemAdd('${tp}','','${bid}','tarefa',true)` } : null,
         idx > 0 && depth < MAX_DEPTH - 1 ? { label: 'Recuar → (subitem)', icon: 'fa-indent', fn: `reuClosePop();reuIndent('${tp}','${bid}',1)` } : null,
         it.pai ? { label: '← Avançar nível', icon: 'fa-outdent', fn: `reuClosePop();reuIndent('${tp}','${bid}',-1)` } : null,
@@ -3029,6 +3038,15 @@ function reuBlkKey(e, inp, tp, bid) {
         if (inp.value !== (it.texto || '')) reuItemSet(ip, 'texto', inp.value);
         reuItemSet(ip, 'checked', !it.checked);
         _focusBlock(bid, true);
+        return;
+    }
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'b') {   // Ctrl+B: negrito na linha
+        e.preventDefault();
+        const a = inp.selectionStart, b = inp.selectionEnd;
+        if (inp.value !== (it.texto || '')) reuItemSet(ip, 'texto', inp.value);
+        reuItemSet(ip, 'negrito', it.negrito ? null : true);
+        _focusBlock(bid, true);
+        setTimeout(() => { const el = document.querySelector(`#reuDrawer [data-fk="i-${bid}"]`); if (el) el.setSelectionRange(a, b); }, 0);
         return;
     }
     if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'm') {   // Ctrl+M: marcadores
@@ -3737,7 +3755,7 @@ async function reuVersoes() {
     });
     const previa = rec => `<div style="padding:8px 4px 4px;font-size:13px"><b>${_esc(rec.titulo)}</b>${rec.descricao ? `<p style="margin:4px 0;white-space:pre-wrap">${_esc(rec.descricao)}</p>` : ''}`
         + (_sortedTopics(rec.topicos).map((t, i) => `<div style="margin-top:8px"><b>${i + 1}. ${_esc(t.titulo || 'Tópico')}</b>${t.texto ? `<div style="white-space:pre-wrap">${_esc(t.texto)}</div>` : ''}`
-            + _flatTree(_tree(t.itens)).map(n => `<div style="padding-left:${14 + n.depth * 16}px;white-space:pre-wrap">${_isTask(n.it) ? (n.it.checked ? '☑' : '☐') : '–'} ${_esc(n.it.texto || '')}</div>`).join('') + '</div>').join('') || '<div style="opacity:.7;margin-top:6px">Sem pauta.</div>')
+            + _flatTree(_tree(t.itens)).map(n => `<div style="padding-left:${14 + n.depth * 16}px;white-space:pre-wrap">${_isTask(n.it) ? (n.it.checked ? '☑' : '☐') : '–'} ${n.it.negrito ? `<b>${_esc(n.it.texto || '')}</b>` : _esc(n.it.texto || '')}</div>`).join('') + '</div>').join('') || '<div style="opacity:.7;margin-top:6px">Sem pauta.</div>')
         + `<div style="opacity:.7;margin-top:8px">${Object.keys(rec.anexos).length} anexo(s) da reunião · ${rec.vinculos.length} vínculo(s)</div></div>`;
     _modalTopo('reuVersModal', 'Versões anteriores · ' + _fmtDate(key), 'fa-clock-rotate-left', `<p style="margin:0 0 8px;opacity:.75;font-size:13px">Cada linha mostra como a reunião estava antes da alteração. Restaurar coloca o conteúdo no rascunho; nada é gravado até clicar em Salvar. Guardadas por ${VERSOES_DIAS} dias.</p>`
         + (_vers.map((v, i) => `<details style="border-bottom:1px solid rgba(148,163,184,.25);padding:8px 0"><summary style="cursor:pointer">Antes de <b>${_esc(v.por || '—')}</b> alterar em ${v.em ? new Date(v.em).toLocaleString('pt-BR') : '—'} <small style="opacity:.75">· ${_esc(v.mud.join(', '))}</small></summary>
@@ -3813,7 +3831,7 @@ function reuCarryPending() {
     if (!pend.length) { _toast('Nenhuma pendência na reunião de ' + _fmtDate(prev) + '.', 'info'); return; }
     const tid = _uid('t');
     const itens = {};
-    pend.forEach((x, i) => { itens[_uid('i') + i] = { texto: x.it.texto, checked: false, responsavel: x.it.responsavel || '', responsaveis: x.it.responsaveis || null, prazo: x.it.prazo || null, ordem: Date.now() + i }; });
+    pend.forEach((x, i) => { itens[_uid('i') + i] = { texto: x.it.texto, negrito: x.it.negrito || null, checked: false, responsavel: x.it.responsavel || '', responsaveis: x.it.responsaveis || null, prazo: x.it.prazo || null, ordem: Date.now() + i }; });
     _write(_occPath(r, _open.date) + '/topicos/' + tid, { titulo: 'Pendências de ' + _fmtDate(prev), texto: '', ordem: 0, itens });
     _tab = 'pauta'; _renderDetail();
     _toast(pend.length + ' pendência(s) trazida(s).', 'success');
@@ -4096,8 +4114,8 @@ function _ataHtml(r, date) {
     const renderNodes = (nodes) => nodes.length ? `<ul class="cl">${nodes.map(n => {
         const it = n.it, task = _isTask(it);
         const line = task
-            ? `<span class="box">${it.checked ? '✓' : ''}</span><span class="it">${_esc(it.texto)}</span>${tag(it.marcadores)}${it.prazo ? `<span class="due ${_isOverdue(it) ? 'late' : ''}">${_fmtDate(it.prazo).slice(0, 5)}</span>` : ''}${_resps(it).length ? `<span class="who">${_esc(_resps(it).map(_userName).join(', '))}</span>` : ''}`
-            : `<span class="para">${_esc(it.texto).replace(/\n/g, '<br>')}</span>${tag(it.marcadores)}`;
+            ? `<span class="box">${it.checked ? '✓' : ''}</span><span class="it${it.negrito ? ' bold' : ''}">${_esc(it.texto)}</span>${tag(it.marcadores)}${it.prazo ? `<span class="due ${_isOverdue(it) ? 'late' : ''}">${_fmtDate(it.prazo).slice(0, 5)}</span>` : ''}${_resps(it).length ? `<span class="who">${_esc(_resps(it).map(_userName).join(', '))}</span>` : ''}`
+            : `<span class="para${it.negrito ? ' bold' : ''}">${_esc(it.texto).replace(/\n/g, '<br>')}</span>${tag(it.marcadores)}`;
         return `<li class="${task ? (it.checked ? 'ok' : '') : 'txtb'}"><div class="ln">${line}</div>${anxList(it)}${renderNodes(n.children)}</li>`;
     }).join('')}</ul>` : '';
     _allItems(o).forEach(x => actions.push({ t: x.it.texto, who: _resps(x.it).length ? _resps(x.it).map(_userName).join(', ') : '—', ok: x.it.checked, prazo: x.it.prazo, late: _isOverdue(x.it), n: (x.ti + 1) + '.' + (actions.filter(a => a.ti === x.ti).length + 1), ti: x.ti }));
@@ -4177,6 +4195,7 @@ h2::after { content: ""; flex: 1; height: 1px; background: var(--bd); }
 .cl li.ok .box { background: #16a34a; border-color: #16a34a; }
 .cl li.ok .it { color: var(--mut); text-decoration: line-through; }
 .it { flex: 1; }
+.it.bold, .para.bold { font-weight: 700; }
 .pp em { font-style: normal; font-size: 7pt; font-weight: 700; padding: 1px 6px; border-radius: 99px; margin-left: 2px; }
 .pp.pr-p em { background: #dcfce7; color: #166534; } .pp.pr-a em { background: #fee2e2; color: #991b1b; } .pp.pr-j em { background: #fef3c7; color: #92400e; }
 .pp.pr-a { opacity: .7; }

@@ -3509,7 +3509,7 @@ function confirmEditarOportunidade() {
         if (app._isNew) {
             novosCount++;
             const novoApp = {
-                id: Date.now() + i,
+                id: novoId(),
                 patientId: Number(_editarOportunidadePending.patId),
                 vaccineId: Number(app.vaccineId),
                 data: dataVal,

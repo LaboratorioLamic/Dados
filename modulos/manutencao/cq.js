@@ -442,7 +442,8 @@ function _cqTrilhaEntry(acao, texto, diffs, extras) {
   return { ts: _cqAgora(), userId: u.id, userName: u.nome, ..._cqLocal(), acao, texto: texto || '', diffs: diffs || [], ...(extras || {}) };
 }
 function _cqTrilhaAdd(rec, acao, texto, diffs, extras) {
-  rec.trilha = rec.trilha && typeof rec.trilha === 'object' && !Array.isArray(rec.trilha) ? rec.trilha : {};
+  // cópia: não altera a trilha do registro em memória se a gravação falhar
+  rec.trilha = rec.trilha && typeof rec.trilha === 'object' && !Array.isArray(rec.trilha) ? { ...rec.trilha } : {};
   rec.trilha[_cqTk()] = _cqTrilhaEntry(acao, texto, diffs, extras);
 }
 function _cqTrilhaLista(rec) {
@@ -872,11 +873,27 @@ function _cqNomeUsuario(id) {
   return u ? (u.nomeCompleto || u.username) : '';
 }
 
-// Grava um registro de cadastro inteiro (com trilha) em seu próprio nó
+// Grava um registro de cadastro em seu próprio nó. Registro existente: campo a campo, e a trilha
+// entrada a entrada, para não apagar o que outra estação gravou (trilha, preparos).
+const CQ_CAMPOS_VIVOS = ['preparos', 'preparoSeq'];
 async function _cqSalvarRegistro(colecao, rec) {
   rec.atualizadoEm = _cqAgora();
-  const ok = await window.dbUpdate({ [`${CQ_KEYS.config}/${colecao}/${rec.id}`]: rec });
+  const base = `${CQ_KEYS.config}/${colecao}/${rec.id}`;
+  const existe = _cqLoteCru(cqState.config[colecao][rec.id]);
+  const updates = {};
+  if (!existe) updates[base] = rec;
+  else new Set([...Object.keys(existe), ...Object.keys(rec)]).forEach(k => {
+    if (CQ_CAMPOS_VIVOS.includes(k)) return;
+    if (k === 'trilha') Object.entries(rec.trilha || {}).forEach(([tk, e]) => { updates[`${base}/trilha/${tk}`] = e; });
+    else updates[`${base}/${k}`] = rec[k] ?? null;
+  });
+  const ok = await window.dbUpdate(updates);
   if (!ok) { showToast('Falha ao gravar. Verifique a conexão e tente novamente.', 'error'); return false; }
+  const vivo = _cqLoteCru(cqState.config[colecao][rec.id]);
+  if (vivo) {
+    CQ_CAMPOS_VIVOS.forEach(k => { if (vivo[k] !== undefined) rec[k] = vivo[k]; });
+    rec.trilha = { ...(vivo.trilha || {}), ...(rec.trilha || {}) };
+  }
   cqState.config[colecao][rec.id] = rec;
   if (colecao === 'insumos' || colecao === 'insumoProdutos') _cqHidratarInsumos();
   return true;
@@ -1173,17 +1190,26 @@ function _cqValidadeLote(lote, nivel, u, hoje) {
 const _cqResCache = new Map();   // `${u}|${mes}|${t}` → { resKey: resultado expandido }
 const _cqResPend  = new Map();
 
-async function cqCarregarResultados(u, mes, t, { forcar = false } = {}) {
+// estrito: falha de leitura lança exceção. Sem estrito: avisa, devolve vazio e não guarda em cache.
+async function cqCarregarResultados(u, mes, t, { forcar = false, estrito = false } = {}) {
+  try { return await _cqLerResultados(u, mes, t, forcar); }
+  catch (e) {
+    console.error('[cq] resultados', e);
+    if (estrito) throw e;
+    showToast('Falha ao ler resultados do CQ: os dados na tela podem estar incompletos.', 'error');
+    return {};
+  }
+}
+async function _cqLerResultados(u, mes, t, forcar) {
   const k = `${u}|${mes}|${t}`;
   if (!forcar && _cqResCache.has(k)) return _cqResCache.get(k);
   if (!forcar && _cqResPend.has(k)) return _cqResPend.get(k);
-  const p = window.dbLoad(`${CQ_KEYS.resultados}/${u}/${mes}/${t}`).then(raw => {
+  const p = window.dbGet(`${CQ_KEYS.resultados}/${u}/${mes}/${t}`).then(raw => {
     const out = {};
     Object.entries(raw || {}).forEach(([rk, r]) => { if (r && typeof r === 'object') out[rk] = CQEngine.expandirResultado(r, rk); });
     _cqResCache.set(k, out);
-    _cqResPend.delete(k);
     return out;
-  });
+  }).finally(() => { if (_cqResPend.get(k) === p) _cqResPend.delete(k); });
   _cqResPend.set(k, p);
   return p;
 }
@@ -1216,7 +1242,7 @@ async function cqHistoricoTeste(u, teste, antesDe, { forcar = false } = {}) {
   let meses = 2, lista = [];
   for (;;) {
     const ms = CQEngine.mesesAnteriores(mesAtual, meses);
-    const lotes = await Promise.all(ms.map(m => cqCarregarResultados(u, m, teste.id, { forcar })));
+    const lotes = await Promise.all(ms.map(m => cqCarregarResultados(u, m, teste.id, { forcar, estrito: true })));
     lista = lotes.flatMap(o => Object.values(o));
     const hist = CQEngine.prepararHistorico(lista, { antesDe, reinicio: teste.reinicioHistorico || null, janelaMax: jan,
       incluirRejeitados: !!teste.opcoesRegras?.incluirRejeitados });
@@ -1228,14 +1254,14 @@ async function cqHistoricoTeste(u, teste, antesDe, { forcar = false } = {}) {
   }
 }
 
-async function cqCarregarCorridasMes(u, mes) {
-  const raw = await window.dbLoad(`${CQ_KEYS.corridas}/${u}/${mes}`);
+async function cqCarregarCorridasMes(u, mes, estrito = false) {
+  const raw = await (estrito ? window.dbGet : window.dbLoad)(`${CQ_KEYS.corridas}/${u}/${mes}`);
   const out = {};
   Object.entries(raw || {}).forEach(([k, c]) => { if (c && typeof c === 'object') out[k] = { ...c, key: k, mes }; });
   return out;
 }
-async function cqCarregarCorrida(u, mes, key) {
-  const c = await window.dbLoad(`${CQ_KEYS.corridas}/${u}/${mes}/${key}`);
+async function cqCarregarCorrida(u, mes, key, estrito = false) {
+  const c = await (estrito ? window.dbGet : window.dbLoad)(`${CQ_KEYS.corridas}/${u}/${mes}/${key}`);
   return c ? { ...c, key, mes } : null;
 }
 
@@ -2300,8 +2326,12 @@ async function cqCatAdicionar(k) {
   if (!v) return;
   const lista = _cqArr(cqState.config.catalogos[k]);
   if (lista.some(x => x.toLowerCase() === v.toLowerCase())) { showToast('Item já existe.', 'error'); return; }
-  const nova = [...lista, v];
-  if (await window.dbUpdate({ [`${CQ_KEYS.config}/catalogos/${k}`]: nova })) {
+  // transação: inclusões simultâneas não se apagam
+  const nova = await window.dbTransaction(`${CQ_KEYS.config}/catalogos/${k}`, cur => {
+    const l = cur ? _cqArr(cur) : lista;
+    return l.some(x => x.toLowerCase() === v.toLowerCase()) ? l : [...l, v];
+  });
+  if (nova) {
     cqState.config.catalogos[k] = nova;
     cqRenderConfig();
   } else showToast('Falha ao gravar.', 'error');
@@ -2309,8 +2339,12 @@ async function cqCatAdicionar(k) {
 async function cqCatRemover(k, i) {
   const lista = _cqArr(cqState.config.catalogos[k]);
   if (lista.length <= 1) { showToast('A lista precisa ter ao menos um item.', 'error'); return; }
-  const nova = lista.filter((_, j) => j !== i);
-  if (await window.dbUpdate({ [`${CQ_KEYS.config}/catalogos/${k}`]: nova })) {
+  const item = lista[i];
+  const nova = await window.dbTransaction(`${CQ_KEYS.config}/catalogos/${k}`, cur => {
+    const l = (cur ? _cqArr(cur) : lista).filter(x => x !== item);
+    return l.length ? l : undefined;
+  });
+  if (nova) {
     cqState.config.catalogos[k] = nova;
     cqRenderConfig();
   } else showToast('Falha ao gravar.', 'error');
@@ -2803,8 +2837,19 @@ async function cqReconstruirIndices() {
   showToast('Reconstruindo índices…', 'success');
   const mesAtual = CQEngine.mesDe(_cqNowLocal());
   const meses = CQEngine.mesesAnteriores(mesAtual, 12);
-  const corridas = (await Promise.all(meses.map(m => cqCarregarCorridasMes(u, m)))).flatMap(o => Object.values(o));
+  const ano = Number(mesAtual.slice(0, 4));
+  let corridas, atual, ncsAno;
+  try {   // leitura incompleta não pode virar índice vazio
+    [atual, corridas, ncsAno] = await Promise.all([window.dbGet(`${CQ_KEYS.indices}/${u}`),
+      Promise.all(meses.map(m => cqCarregarCorridasMes(u, m, true))).then(l => l.flatMap(o => Object.values(o))),
+      Promise.all([ano, ano - 1].map(a => window.dbGet(`${CQ_KEYS.acoes}/${u}/${a}`)))]);
+  } catch (err) { console.error('[cq.js] cqReconstruirIndices:', err); showToast('Falha ao ler o banco. Os índices não foram alterados.', 'error'); return; }
   const idx = { ultimo: {}, pendentes: {}, ncAbertas: {}, ciclosPendentes: {} };
+  // Mantém o que é mais antigo que o período relido
+  const mesMin = [...meses].sort()[0];
+  Object.entries(atual?.ultimo || {}).forEach(([t, x]) => { if (x?.mes && x.mes < mesMin) idx.ultimo[t] = x; });
+  ['pendentes', 'ciclosPendentes'].forEach(g => Object.entries(atual?.[g] || {}).forEach(([k, x]) => { if (CQEngine.mesDe(k) < mesMin) idx[g][k] = x; }));
+  Object.entries(atual?.ncAbertas || {}).forEach(([id, x]) => { if (x?.ano && Number(x.ano) < ano - 1) idx.ncAbertas[id] = x; });
   corridas.sort((a, b) => a.key.localeCompare(b.key)).forEach(c => {
     Object.entries(c.testes || {}).forEach(([t, ct]) => {
       if (ct.naoRealizado) return;
@@ -2815,9 +2860,8 @@ async function cqReconstruirIndices() {
     if (p) idx.pendentes[c.key] = p;
     if (c.ciclo && !c.ciclo.vinculo && c.ciclo.status === 'em_analise' && typeof _cqEsterPendResumo === 'function') idx.ciclosPendentes[c.key] = _cqEsterPendResumo(c);
   });
-  const ano = Number(mesAtual.slice(0, 4));
-  for (const a of [ano, ano - 1]) {
-    const ncs = await window.dbLoad(`${CQ_KEYS.acoes}/${u}/${a}`);
+  for (const [i, a] of [ano, ano - 1].entries()) {
+    const ncs = ncsAno[i];
     Object.entries(ncs || {}).forEach(([id, nc]) => {
       if (nc && nc.status !== 'concluida' && nc.status !== 'cancelada') idx.ncAbertas[id] = { numero: nc.numero, testeId: nc.testeId, ano: a, abertaEm: nc.criadoEm };
     });

@@ -1373,12 +1373,18 @@ function formInssFaixas(params, onSaved) {
         if (!faixas.length || faixas.some(f => !(f.ate > 0) || !(f.aliquota >= 0 && f.aliquota <= 100)))
             return toast('Cada faixa precisa de um limite maior que zero e uma alíquota entre 0 e 100%.', 'error');
         const ordenadas = faixas.slice().sort((a, b) => a.ate - b.ate);
-        await DB.set(PATHS.parametros, { ...params, inssFaixas: ordenadas });
+        await salvarParametros(params, { inssFaixas: ordenadas });
         params.inssFaixas = ordenadas;
         toast('Faixas de INSS salvas.');
         m.close();
         onSaved && onSaved();
     };
+}
+
+// Todos os cards gravam no mesmo nó: só vai ao banco o que mudou neste card.
+async function salvarParametros(params, novos) {
+    const mud = camposMudados(novos, params);
+    if (Object.keys(mud).length) await _acompanhar(() => db.ref(PATHS.parametros).update(mud));
 }
 
 async function renderCfgParametros() {
@@ -1637,9 +1643,7 @@ async function renderCfgParametros() {
             feriasAlertaLegalDias: alertaFerias,
             asoAlertaDias: alertaAso
         };
-        // Preserva o bloco de banco de horas: os dois cards gravam no mesmo path e um
-        // DB.set completo aqui apagaria o que o outro salvou.
-        await DB.set(PATHS.parametros, { ...params, ...novos });
+        await salvarParametros(params, novos);
         Object.assign(params, novos);
         // Os setters leem o conjunto INTEIRO de parâmetros do seu domínio, e o card de Férias
         // grava no mesmo path. Passar só `novos` faria este save zerar dias/terço/abono para
@@ -1668,7 +1672,7 @@ async function renderCfgParametros() {
             bhTetoMensalMin: teto,
             bhAdicionalPct: adicional
         };
-        await DB.set(PATHS.parametros, { ...params, ...novos });
+        await salvarParametros(params, novos);
         Object.assign(params, novos);
         setBhParams(novos);
         toast('Parâmetros de banco de horas salvos.');
@@ -1712,7 +1716,7 @@ async function renderCfgParametros() {
             feriasMediaHe: document.getElementById('fpFerMediaHe').checked,
             feriasMediaHeMeses: mediaMeses
         };
-        await DB.set(PATHS.parametros, { ...params, ...novos });
+        await salvarParametros(params, novos);
         Object.assign(params, novos);
         setFeriasParams({ ...params, ...novos });
         toast('Parâmetros de férias salvos.');
@@ -1762,7 +1766,7 @@ async function renderCfgParametros() {
             decimoDescontarFaltas: document.getElementById('fpDecFaltas').checked,
             decimoAlertaDias: alerta
         };
-        await DB.set(PATHS.parametros, { ...params, ...novos });
+        await salvarParametros(params, novos);
         Object.assign(params, novos);
         // Conjunto inteiro, não só `novos` — mesmo motivo do card de Férias.
         setDecimoParams({ ...params, ...novos });

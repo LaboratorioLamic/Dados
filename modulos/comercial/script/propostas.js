@@ -257,7 +257,7 @@ const sintCel = (x, cx) => {
   if (!x) return '<td class="num"><span class="muted">—</span></td>';
   const r = x.c?.status === 'r' || acimaDescMax(x.desc, x.descMax, x.descTol), d = x.de != null && x.para != null && x.de > 0 ? x.para / x.de - 1 : null;
   const tit = [x.c?.margem != null ? `margem ${pct(x.c.margem)}` : '', x.desc != null ? `desconto ${pct(x.desc)}` : ''].filter(Boolean).join(' · ');
-  return `<td class="num"><b class="${r ? 'r' : ''}" title="${tit}">${fmtOuFora(x.para, cx?.lab)}</b><small>${x.de != null ? `era ${fmt(x.de)}` : cx?.lab ? 'novo' : 'entra'}${d ? ` · <span class="${d > 0 ? 'delta-dn' : 'delta-up'}">${d > 0 ? '+' : ''}${pct(d)}</span>` : ''}</small>${sintInfo(x) ? `<small class="pp-sinf">${sintInfo(x)}</small>` : ''}</td>`;
+  return `<td class="num"><b class="${r ? 'r' : ''}" title="${tit}">${fmtOuFora(x.para, cx?.lab)}</b>${tagVig(x.it?.vig, true)}<small>${x.de != null ? `era ${fmt(x.de)}` : cx?.lab ? 'novo' : 'entra'}${d ? ` · <span class="${d > 0 ? 'delta-dn' : 'delta-up'}">${d > 0 ? '+' : ''}${pct(d)}</span>` : ''}</small>${sintInfo(x) ? `<small class="pp-sinf">${sintInfo(x)}</small>` : ''}</td>`;
 };
 // grupos: [{ cx, nome, itens, rot? }] · o: mesmas opções do quadro (colDe, colPara, celPara, marca, colExtra)
 function htmlSintetico(grupos, o = {}) {
@@ -285,12 +285,13 @@ async function abrirEnvioProposta(manter) {
   _ppRascPart = true;
   limparRascTravado(cx);
   await gravarRasc(cx.alvo);
-  if (!cx.base) await carregarRascunho('particular');
+  await carregarRascExames();   // inclui a Particular e as datas de vigência
   const r = rasc(cx.alvo), s = resumoRasc(cx), aprova = pode('tabelas', 'aprovar');
   const itens = Object.entries(r).filter(([k]) => ESTADO.exames[k] && !propPendente(cx.alvo, k)).map(([k, v]) => linhaProposta(cx, k, cx.salvo(k) ?? null, arredPP(v ?? null)))
     .sort((a, b) => a.mn.localeCompare(b.mn));
+  const vigs = new Set(itens.map(x => vigRasc(x.k, cx.alvo)));
   // ligado = valor ainda não lançado no sistema (padrão); mantém o marcado ao voltar da ficha
-  const vs = pode('exames', 'editar') ? itens.filter(x => precisaVs(cx, x.k, x.para)) : [], podeVs = vs.length > 0;
+  const vs = pode('exames', 'editar') ? itens.filter(x => !vigRasc(x.k, cx.alvo) && precisaVs(cx, x.k, x.para)) : [], podeVs = vs.length > 0;
   _envVs = Object.fromEntries(vs.map(x => [x.k, _envVs[x.k] ?? false]));
   abrirGaveta({
     larga: true, centro: true, sobre: 'Enviar proposta', titulo: cx.nome,
@@ -300,8 +301,9 @@ async function abrirEnvioProposta(manter) {
       ${s.dm ? `<div class="alert r"><i class="fa-solid fa-ban"></i><div>${s.dm} preço(s) passam do desconto máximo de ${cx.dmaxTxt}.</div></div>` : ''}
       ${podeVs ? `<div class="hint" style="display:flex;align-items:center;gap:8px;margin:12px 0 0"><i class="fa-solid fa-clock-rotate-left" style="color:var(--red)"></i><span style="flex:1">UniLab: marque os exames cujo novo valor <b>já foi lançado</b> no sistema do laboratório. Ao publicar, a tabela do sistema no banco recebe esse valor.</span>
         <button class="btn sm" onclick="envVsTodos(true)"><i class="fa-solid fa-check-double"></i>Marcar todos</button><button class="btn sm" onclick="envVsTodos(null)"><i class="fa-solid fa-right-left"></i>Inverter</button></div>` : ''}
+      <div id="env-vig">${htmlVig(vigs.size === 1 ? [...vigs][0] : null, 'vigEnvio')}${vigs.size > 1 ? '<div class="hint" style="margin-top:6px"><i class="fa-solid fa-circle-info"></i> Há datas diferentes; escolher aqui vale para todos.</div>' : ''}</div>
       <div class="pp-barra">${htmlVistaPP('() => abrirEnvioProposta(true)')}${htmlArredPP('arredEnvio')}</div>
-      ${quadroPP(cx, itens, { colDe: 'Atual', colPara: 'Proposto', celPara: x => `<b>${fmtOuFora(x.para, cx.lab)}</b>${ppVar(x)}`,
+      ${quadroPP(cx, itens, { colDe: 'Atual', colPara: 'Proposto', celPara: x => `<b>${fmtOuFora(x.para, cx.lab)}</b>${ppVar(x)}${htmlVigBt(vigExc(x.k, cx.alvo), cx.lab ? '' : vigGeral(x.k), 'vigEnvioItem', x.k)}`,
         colExtra: podeVs ? { th: 'UniLab', td: x => x.k in _envVs ? `<span data-vs="${esc(x.k)}">${chave(_envVs[x.k], `envVs('${esc(x.k)}')`)}</span>` : '<span class="muted" title="Valor proposto igual ao do UniLab">—</span>' } : null })}
       <div class="just"><label for="pp-just">Justificativa <span class="muted">(opcional)</span></label>
         <textarea id="pp-just" placeholder="Motivo do reajuste, negociação, concorrência…">${esc(just)}</textarea></div>
@@ -311,6 +313,15 @@ async function abrirEnvioProposta(manter) {
       ${aprova ? `<button class="btn pri" onclick="enviarProposta(true)"><i class="fa-solid fa-stamp"></i>Aprovar e publicar</button>` : ''}`
   });
   if (topo) document.getElementById('g-corpo').scrollTop = topo;
+}
+async function vigEnvio(v) {
+  const cx = ctxAtual();
+  await gravarVigRasc(Object.fromEntries(Object.keys(rasc(cx.alvo)).map(k => [`${cx.alvo}|${k}`, excPara(k, cx.alvo, v)])));
+  abrirEnvioProposta(true);
+}
+async function vigEnvioItem(k, v) {
+  await gravarVigRasc({ [`${ctxAtual().alvo}|${k}`]: v });
+  abrirEnvioProposta(true);
 }
 function arredEnvio(v) {
   _ppArred = _ppArred === v ? '0' : v;
@@ -355,7 +366,7 @@ async function enviarProposta(publicar) {
   let marc = new Set();
   if (publicar) {
     // já marcados na janela de envio não voltam a ser perguntados
-    marc = await perguntarUnilab(Object.entries(r).filter(([k]) => ESTADO.exames[k] && !propPendente(cx.alvo, k) && _envVs[k] !== true)
+    marc = await perguntarUnilab(Object.entries(r).filter(([k]) => ESTADO.exames[k] && !propPendente(cx.alvo, k) && !vigRasc(k, cx.alvo) && _envVs[k] !== true)
       .map(([k, v]) => ({ alvo: cx.alvo, k, mn: ESTADO.exames[k].mn, para: arredPP(v ?? null) })));
     if (!marc) return;
   }
@@ -363,7 +374,7 @@ async function enviarProposta(publicar) {
   const itens = {};
   Object.entries(r).forEach(([k, v]) => {
     const e = ESTADO.exames[k];
-    if (e && !propPendente(cx.alvo, k)) itens[k] = { mn: e.mn, de: cx.salvo(k) ?? null, para: arredPP(v ?? null), sistemaOk: sistemaSuportado(cx) && (_envVs[k] === true || marc.has(`${cx.alvo}|${k}`)) || null };
+    if (e && !propPendente(cx.alvo, k)) itens[k] = { mn: e.mn, de: cx.salvo(k) ?? null, para: arredPP(v ?? null), vig: vigRasc(k, cx.alvo) || null, sistemaOk: !vigRasc(k, cx.alvo) && sistemaSuportado(cx) && (_envVs[k] === true || marc.has(`${cx.alvo}|${k}`)) || null };
   });
   const n = Object.keys(itens).length;
   if (!n) return toast('Nada para enviar', 'erro');
@@ -371,11 +382,12 @@ async function enviarProposta(publicar) {
   const p = { alvo: cx.alvo, alvoNome: cx.nome, itens, n, justificativa: just || null, autor: u.nome, autorId: u.id, em: Date.now(), status: 'pendente' };
   await DB.gravar(`propostas/${id}`, { ...p, em: DB.agora() });
   await limparRasc(cx.alvo);
+  await limparVigRasc();
   _envVs = {}; _ppArred = '0';
   if (publicar) await aplicarProposta(id, p);
   else registrar('tabelas', `${cx.nome}: proposta com ${n} preço(s) enviada`, { proposta: id });
   fecharGaveta();
-  toast(publicar ? `${n} preço(s) publicados em ${cx.nome}` : `Proposta enviada: ${n} preço(s) aguardando aprovação`);
+  toast(publicar ? `${txtPublicados(n, Object.values(itens).filter(itFuturo).length)} em ${cx.nome}` : `Proposta enviada: ${n} preço(s) aguardando aprovação`);
   renderTabelas();
 }
 
@@ -387,17 +399,21 @@ async function aplicarProposta(id, p) {
   let n = 0;
   Object.entries(p.itens || {}).forEach(([k, it]) => {
     if (!ESTADO.exames[k]) return;
-    const para = it.para ?? null;
-    if (cx.base) {
-      if (para == null) return;
+    const para = it.para ?? null, fut = itFuturo(it), ag = agendado(p.alvo, k);
+    if (cx.base && para == null) return;
+    // data futura: agenda (substitui o anterior) e o preço atual segue valendo · imediato: mantém o agendado, menos o já vencido
+    if (fut) upd[`agendados/${p.alvo}/${k}`] = { mn: it.mn || ESTADO.exames[k].mn, alvoNome: cx.nome, de: cx.salvo(k) ?? null, para, vig: it.vig, proposta: id, por: u.nome, porId: u.id, em: agora };
+    else if (ag && !vigFutura(ag.vig)) upd[`agendados/${p.alvo}/${k}`] = null;
+    if (fut) { /* nada muda agora */ }
+    else if (cx.base) {
       upd[`${CAMINHOS.exames}/${k}/precoPraticado`] = para;
       upd[`${CAMINHOS.exames}/${k}/atualizadoEm`] = agora;
       upd[`${CAMINHOS.exames}/${k}/atualizadoPor`] = u.nome;
     } else if (cx.lab) upd[`${cx.caminho}/${cx.id}/precos/${k}`] = para;
     else upd[`${CAMINHOS.tabelas}/${cx.id}/precos/${k}`] = para;
-    if (it.sistemaOk && sistemaSuportado(cx)) upd[caminhoSistema(p.alvo, k)] = para;
+    if (!fut && it.sistemaOk && sistemaSuportado(cx)) upd[caminhoSistema(p.alvo, k)] = para;
     upd[`historicoExames/${k}/${DB.novaChave('historicoExames')}`] = {
-      descricao: `${cx.nome}: ${it.de != null ? fmt(it.de) : cx.lab ? 'sem valor' : 'fora da tabela'} → ${para != null ? fmt(para) : cx.lab ? 'valor removido' : 'retirado da tabela'}${it.revisado ? ` (revisado na aprovação; proposto ${it.proposto != null ? fmt(it.proposto) : 'retirar'})` : ''}`,
+      descricao: `${cx.nome}: ${it.de != null ? fmt(it.de) : cx.lab ? 'sem valor' : 'fora da tabela'} → ${para != null ? fmt(para) : cx.lab ? 'valor removido' : 'retirado da tabela'}${fut ? ` · agendado para ${dataBR(it.vig)}` : ''}${it.revisado ? ` (revisado na aprovação; proposto ${it.proposto != null ? fmt(it.proposto) : 'retirar'})` : ''}`,
       justificativa: p.justificativa || null, proposta: id, usuario: u.nome, usuarioId: u.id, em: agora
     };
     n++;
@@ -405,7 +421,7 @@ async function aplicarProposta(id, p) {
   upd[`propostas/${id}/status`] = 'aprovada';
   upd[`propostas/${id}/decisao`] = { por: u.nome, porId: u.id, em: agora };
   await DB.mesclar('/', upd);
-  registrar('tabelas', `${cx.nome}: ${n} preço(s) publicados (proposta de ${p.autor})`, { proposta: id });
+  registrar('tabelas', `${cx.nome}: ${txtPublicados(n, Object.entries(p.itens || {}).filter(([k, it]) => ESTADO.exames[k] && itFuturo(it)).length)} (proposta de ${p.autor})`, { proposta: id });
   return n;
 }
 
@@ -504,7 +520,10 @@ function abrirLote(id, pend) {
   if (_loteId !== id) _loteRev = {};
   _loteId = id;
   L.ps.sort((a, b) => String(a.alvoNome).localeCompare(String(b.alvoNome)));
-  const marca = x => x.de == null ? ' <span class="tag" style="color:var(--green)">entra</span>' : x.para == null ? ' <span class="tag" style="color:var(--red)">sai</span>'
+  vigDecisao(id);
+  _vigAprovItens = L.ps.flatMap(p => Object.entries(p.itens || {}).map(([k, it]) => ({ alvo: p.alvo, k, it })));
+  const marca = x => tagVig(x.it.vig, !pend) + marcaMud(x);
+  const marcaMud = x => x.de == null ? ' <span class="tag" style="color:var(--green)">entra</span>' : x.para == null ? ' <span class="tag" style="color:var(--red)">sai</span>'
     : x.para > x.de ? ' <i class="fa-solid fa-arrow-up delta-dn"></i>' : x.para < x.de ? ' <i class="fa-solid fa-arrow-down delta-up"></i>' : '';
   // propostas da mesma tabela (e mesma decisão) num quadro só
   const grupos = [];
@@ -522,11 +541,11 @@ function abrirLote(id, pend) {
   // campo de valor revisável (lote pendente, quem aprova)
   const campoLote = (x, cx) => `<div class="price-in ${x.rv ? 'on' : ''}"><span>R$</span><input type="text" inputmode="numeric" autocomplete="off" data-pid="${esc(x.pid)}" data-k="${esc(x.k)}" value="${moedaCampo(x.para)}" placeholder="${cx.base ? '' : cx.lab ? 'sem valor' : 'fora'}" oninput="mascaraMoeda(this);revisarLote(this)" onfocus="this.select()"></div>`;
   const quadros = ppSint() ? htmlSintetico(grupos.map(p => ({ cx: p.cx, nome: p.alvoNome, itens: p.ls, status: p.status, rot: p.status !== 'aprovada' ? ` <small>${ST_PROPOSTA[p.status]?.nome || ''}</small>` : '' })),
-      revisa ? { cel: (x, g) => g.status === 'pendente' && g.cx && x.e
-        ? `<td class="num" data-sint="1">${campoLote(x, g.cx)}<div class="pp-var">${ppVar(x)}</div><div class="delta">${x.rv ? `<span class="muted">proposto ${fmtOuFora(x.it.para ?? null, g.cx.lab)}</span>` : ''}</div><small class="pp-sinf">${sintInfo(x)}</small></td>`
+      revisa ? { marca: x => grupos.length === 1 ? tagVig(x.it.vig) : '', cel: (x, g) => g.status === 'pendente' && g.cx && x.e
+        ? `<td class="num" data-sint="1">${campoLote(x, g.cx)}${tagVig(x.it.vig)}<div class="pp-var">${ppVar(x)}</div><div class="delta">${x.rv ? `<span class="muted">proposto ${fmtOuFora(x.it.para ?? null, g.cx.lab)}</span>` : ''}</div><small class="pp-sinf">${sintInfo(x)}</small></td>`
         : sintCel(x, g.cx),
         // lote com uma tabela só (vários envios dela): quadro simples
-        celPara: x => grupos[0].status === 'pendente' && grupos[0].cx && x.e ? `${campoLote(x, grupos[0].cx)}<div class="pp-var">${ppVar(x)}</div><div class="delta"></div>` : `<b>${fmtOuFora(x.para, grupos[0].cx?.lab)}</b>${ppVar(x)}` } : {})
+        celPara: x => grupos[0].status === 'pendente' && grupos[0].cx && x.e ? `${campoLote(x, grupos[0].cx)}<div class="pp-var">${ppVar(x)}</div><div class="delta"></div>` : `<b>${fmtOuFora(x.para, grupos[0].cx?.lab)}</b>${ppVar(x)}` } : { marca: x => grupos.length === 1 ? tagVig(x.it.vig, !pend) : '' })
     : grupos.map(p => {
     const cx = p.cx, itens = p.ls;
     return `<div style="margin-top:16px"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px">${badgeSt(p.status)}
@@ -542,6 +561,7 @@ function abrirLote(id, pend) {
     meta: `${L.status ? badgeSt(L.status) : ''}<span class="tag"><i class="fa-solid fa-user"></i>${esc(L.autor)}</span><span class="tag"><i class="fa-solid fa-tag"></i>${L.n} preço(s)</span><span class="tag">${resumoMudancas(L.cont)}</span>`,
     corpo: `${L.justificativa ? `<div class="pp-just"><i class="fa-solid fa-quote-left"></i><div><span>Justificativa · ${esc(L.autor)}</span><p>${esc(L.justificativa)}</p></div></div>` : ''}
       ${pend ? `<div class="hint" style="margin:12px 0 0"><i class="fa-solid fa-layer-group"></i> Enviadas juntas: aprove o lote inteiro ou abra o <b>detalhe</b> de uma tabela para editar ou rejeitar só ela.${revisa ? ' Ajuste o valor proposto, se precisar: ao aprovar, vale o valor revisado.' : ''}</div>` : ''}
+      ${revisa ? `<div id="vig-aprov">${htmlVigAprov()}</div>` : ''}
       <div class="pp-barra">${htmlVistaPP(`() => abrirLote('${id}', ${!!pend})`)}</div>${quadros}`,
     rodape: pend && pode('tabelas', 'aprovar') ? `<button class="btn" style="margin-right:auto" onclick="fecharGaveta()">Fechar</button>
       <button class="btn pri" id="lote-aprovar" onclick="aprovarLote('${id}')">${rotuloAprovarLote(L.ps.length)}</button>`
@@ -584,6 +604,8 @@ function abrirProposta(id) {
   const revisa = pendente && aprova && !!cx;
   if (_propId !== id) _ppArred = '0';
   _propRev = {}; _propId = id; _propEd = null; _ppRascPart = false;
+  vigDecisao(id);
+  _vigAprovItens = Object.entries(p.itens || {}).map(([k, it]) => ({ alvo: p.alvo, k, it }));
   const nRev = Object.values(p.itens || {}).filter(it => it.revisado).length;
   let conflitos = 0, abaixo = 0;
   const itens = Object.entries(p.itens || {}).map(([k, it]) => {
@@ -604,11 +626,11 @@ function abrirProposta(id) {
       <div id="pp-abaixo">${abaixo ? `<div class="alert r"><i class="fa-solid fa-circle-xmark"></i><div>${abaixo} preço(s) abaixo do ${cx?.pisoNome || 'piso'}.</div></div>` : ''}</div>
       ${nRev ? `<div class="alert x"><i class="fa-solid fa-pen"></i><div>${nRev} valor(es) revisado(s) na aprovação (riscado = valor proposto).</div></div>` : ''}
       ${p.justificativa ? `<div class="pp-just"><i class="fa-solid fa-quote-left"></i><div><span>Justificativa · ${esc(p.autor)}</span><p>${esc(p.justificativa)}</p></div></div>` : ''}
-      ${revisa ? `<div class="hint" style="margin:14px 0 0"><i class="fa-solid fa-pen"></i> Ajuste o valor proposto, se precisar: ao aprovar, vale o valor revisado.</div><div id="pp-arred-w">${htmlArredPP('arredAprov')}</div>` : ''}
+      ${revisa ? `<div class="hint" style="margin:14px 0 0"><i class="fa-solid fa-pen"></i> Ajuste o valor proposto, se precisar: ao aprovar, vale o valor revisado.</div><div id="pp-arred-w">${htmlArredPP('arredAprov')}</div><div id="vig-aprov">${htmlVigAprov()}</div>` : ''}
       <div class="pp-barra">${htmlVistaPP('atualizarPropostaAberta')}</div>
       ${quadroPP(cx, itens, {
         nome: p.alvoNome, colDe: pendente ? 'Tabela UniLab' : 'Antes', colPara: p.status === 'aprovada' ? 'Publicado' : 'Proposto',
-        marca: x => x.mudou ? ` <i class="fa-solid fa-triangle-exclamation" style="color:var(--amber)" title="Mudou desde o envio: era ${x.it.de != null ? fmt(x.it.de) : 'fora'}"></i>` : '',
+        marca: x => tagVig(x.it.vig, !pendente) + (x.mudou ? ` <i class="fa-solid fa-triangle-exclamation" style="color:var(--amber)" title="Mudou desde o envio: era ${x.it.de != null ? fmt(x.it.de) : 'fora'}"></i>` : ''),
         celPara: x => revisa && x.e ? `<div class="price-in"><span>R$</span><input type="text" inputmode="numeric" autocomplete="off" value="${moedaCampo(x.para)}" placeholder="${cx.base ? '' : cx.lab ? 'sem valor' : 'fora'}" oninput="mascaraMoeda(this);revisarItem(this)" onfocus="this.select()"></div><div class="pp-var">${ppVar(x)}</div><div class="delta"></div>`
           : `${x.it.revisado ? `<s class="muted">${fmtOuFora(x.it.proposto, cx?.lab)}</s> ` : ''}<b>${fmtOuFora(x.para, cx?.lab)}</b>${ppVar(x)}`
       })}
@@ -683,7 +705,7 @@ function desenharEdicaoProposta(focoK) {
       ${quadroPP(cx, ls, {
         nome: p.alvoNome, colDe: 'Tabela UniLab', colPara: 'Proposto',
         semFicha: true, // a ficha tomaria a gaveta e a edição em curso se perderia
-        marca: () => ` <button type="button" class="gx-sc" style="color:var(--red)" title="Tirar o exame da proposta" onclick="peRemover(this)"><i class="fa-solid fa-xmark"></i>tirar</button>`,
+        marca: x => tagVig(x.it.vig) + ` <button type="button" class="gx-sc" style="color:var(--red)" title="Tirar o exame da proposta" onclick="peRemover(this)"><i class="fa-solid fa-xmark"></i>tirar</button>`,
         celPara: x => `<div class="price-in on"><span>R$</span><input type="text" inputmode="numeric" autocomplete="off" value="${moedaCampo(x.para)}" placeholder="${cx.base ? '' : cx.lab ? 'remover' : 'retirar'}" oninput="mascaraMoeda(this);peEditar(this)" onfocus="this.select()"></div><div class="pp-var">${ppVar(x)}</div>`,
         colExtra: pode('exames', 'editar') && sistemaSuportado(cx) ? { th: 'UniLab', td: x => peChaveSis(cx, x.k) } : null
       })}
@@ -858,20 +880,24 @@ async function decidirProposta(id, status) {
     // valor digitado e não confirmado com Enter/Tab: vale o que está no campo
     if (_propId === id) document.querySelectorAll('#g-corpo .pp-tab tr .price-in input').forEach(revisarItem);
     // valores revisados por quem aprova: guarda o proposto original para auditoria
-    const rev = _propId === id ? { ..._propRev } : {}, nRev = Object.keys(rev).length, itens = { ...p.itens };
+    const rev = _propId === id ? { ..._propRev } : {}, nRev = Object.keys(rev).length, itens = comVig(p.itens, id);
     Object.entries(rev).forEach(([k, v]) => { itens[k] = { ...itens[k], para: v, proposto: itens[k].para ?? null, revisado: true }; });
     // UniLab: pergunta só pelos que divergem; já marcados no envio voltam só se o valor foi alterado aqui
     const mudouAqui = k => k in rev && precoDifere(itens[k].para, itens[k].proposto);
-    const ks = Object.keys(itens).filter(k => !itens[k].sistemaOk || mudouAqui(k));
+    const ks = Object.keys(itens).filter(k => !itFuturo(itens[k]) && (!itens[k].sistemaOk || mudouAqui(k)));
     const marc = await perguntarUnilab(ks.map(k => ({ alvo: p.alvo, k, mn: itens[k].mn, para: itens[k].para ?? null })), 'Aprovar e publicar');
     if (!marc) return;
     const mk = ks.filter(k => marc.has(`${p.alvo}|${k}`) || (mudouAqui(k) && itens[k].sistemaOk));
     mk.forEach(k => { itens[k] = { ...itens[k], sistemaOk: marc.has(`${p.alvo}|${k}`) || null }; });
     if (mk.length) await DB.mesclar(`propostas/${id}/itens`, Object.fromEntries(mk.map(k => [k, itens[k]])));
     if (nRev) await DB.mesclar(`propostas/${id}/itens`, Object.fromEntries(Object.keys(rev).map(k => [k, itens[k]])));
+    const vm = Object.keys(itens).filter(k => (itens[k].vig || null) !== (p.itens[k].vig || null));
+    if (vm.length) await DB.mesclar(`propostas/${id}/itens`, Object.fromEntries(vm.map(k => [k, itens[k]])));
+    const nAg = Object.keys(itens).filter(k => ESTADO.exames[k] && itFuturo(itens[k])).length;
     const n = await aplicarProposta(id, { ...p, itens });
+    _vigAprovId = null;
     if (motivo || nRev) await DB.mesclar(`propostas/${id}/decisao`, { motivo: motivo || null, revisados: nRev || null });
-    toast(`${n} preço(s) publicados em ${p.alvoNome}${nRev ? ` · ${nRev} revisado(s)` : ''}`);
+    toast(`${txtPublicados(n, nAg)} em ${p.alvoNome}${nRev ? ` · ${nRev} revisado(s)` : ''}`);
   } else {
     const ok = await confirmar({ titulo: status === 'cancelada' ? 'Cancelar proposta?' : 'Rejeitar proposta?', texto: 'Os preços atuais não mudam.', botao: status === 'cancelada' ? 'Cancelar proposta' : 'Rejeitar', perigo: true });
     if (!ok) return;
@@ -892,25 +918,28 @@ async function aprovarLote(id) {
   const rev = _loteId === id ? _loteRev : {};
   // valores revisados por quem aprova: guarda o proposto original para auditoria
   const ps = L.ps.map(p => [p.id, ESTADO.propostas[p.id]]).filter(([, p]) => p?.status === 'pendente' && ctxAlvo(p.alvo)).map(([pid, p]) => {
-    const itens = { ...p.itens };
+    const itens = comVig(p.itens, id);
     Object.entries(rev[pid] || {}).forEach(([k, v]) => { if (itens[k]) itens[k] = { ...itens[k], para: v, proposto: itens[k].para ?? null, revisado: true }; });
     return [pid, p, itens];
   });
   // UniLab: pergunta pelos não marcados no envio e pelos revisados aqui
-  const marc = await perguntarUnilab(ps.flatMap(([pid, p, itens]) => Object.entries(itens).filter(([k, it]) => !it.sistemaOk || (rev[pid] && k in rev[pid]))
+  const marc = await perguntarUnilab(ps.flatMap(([pid, p, itens]) => Object.entries(itens).filter(([k, it]) => !itFuturo(it) && (!it.sistemaOk || (rev[pid] && k in rev[pid])))
     .map(([k, it]) => ({ alvo: p.alvo, k, mn: it.mn, para: it.para ?? null }))), 'Aprovar lote');
   if (!marc) return;
-  let n = 0, nRev = 0;
+  let n = 0, nRev = 0, nAg = 0;
   for (const [pid, p, itens0] of ps) {
     const r = rev[pid] || {};
     const itens = Object.fromEntries(Object.entries(itens0).map(([k, it]) => [k, marc.has(`${p.alvo}|${k}`) ? { ...it, sistemaOk: true } : k in r ? { ...it, sistemaOk: null } : it]));
     if (Object.keys(r).length) { nRev += Object.keys(r).length; await DB.mesclar(`propostas/${pid}/itens`, Object.fromEntries(Object.keys(r).map(k => [k, itens[k]]))); }
+    const vm = Object.keys(itens).filter(k => (itens[k].vig || null) !== (p.itens[k].vig || null));
+    if (vm.length) await DB.mesclar(`propostas/${pid}/itens`, Object.fromEntries(vm.map(k => [k, itens[k]])));
+    nAg += Object.keys(itens).filter(k => ESTADO.exames[k] && itFuturo(itens[k])).length;
     n += await aplicarProposta(pid, { ...p, itens });
     if (Object.keys(r).length) await DB.mesclar(`propostas/${pid}/decisao`, { revisados: Object.keys(r).length });
   }
-  _loteRev = {}; _loteId = null;
+  _loteRev = {}; _loteId = null; _vigAprovId = null;
   fecharGaveta();
-  toast(`${n} preço(s) publicados em ${L.ps.length} tabela(s)${nRev ? ` · ${nRev} revisado(s)` : ''}`);
+  toast(`${txtPublicados(n, nAg)} em ${L.ps.length} tabela(s)${nRev ? ` · ${nRev} revisado(s)` : ''}`);
   renderTela();
 }
 
@@ -921,11 +950,13 @@ const podeReverterProp = p => p.status === 'aprovada' && pode('tabelas', 'aprova
 async function reverterPropostas(ids) {
   const ps = ids.map(id => [id, ESTADO.propostas[id]]).filter(([, p]) => p && podeReverterProp(p));
   if (!ps.length) return toast('Nada para reverter', 'erro');
-  const volta = [], mudou = [];
+  const volta = [], mudou = [], agend = [];   // agend: ainda não entrou em vigor, só cancela o agendamento
   ps.forEach(([id, p]) => {
     const cx = ctxAlvo(p.alvo);
     Object.entries(p.itens || {}).forEach(([k, it]) => {
       if (!ESTADO.exames[k]) return;
+      if (agendado(p.alvo, k)?.proposta === id && vigFutura(agendado(p.alvo, k).vig)) return agend.push({ id, p, k, it });
+      if (itFuturo(it)) return;   // agendamento já cancelado ou substituído: não há o que voltar
       (precoDifere(cx.salvo(k), it.para ?? null) ? mudou : volta).push({ id, p, cx, k, it });
     });
   });
@@ -933,9 +964,14 @@ async function reverterPropostas(ids) {
   const ok = await confirmar({ titulo: 'Reverter os preços?', icone: 'fa-clock-rotate-left', perigo: true, botao: 'Reverter',
     texto: `${volta.length} preço(s) voltam ao valor de antes e ${ps.length > 1 ? 'as propostas passam' : 'a proposta passa'} a <b>cancelada</b>:`
       + `<span class="fx-conf" style="max-height:220px;overflow:auto">${volta.map(x => `<span><b>${esc(x.it.mn)} · ${esc(x.p.alvoNome)}</b><i>${v(x.it.para)} → <b>${v(x.it.de)}</b></i></span>`).join('')}</span>`
+      + (agend.length ? `<small>${agend.length} agendamento(s) cancelado(s): ${agend.map(x => esc(x.it.mn)).join(', ')}.</small> ` : '')
       + (mudou.length ? `<small style="color:var(--amber)">${mudou.length} preço(s) mudaram depois desta proposta e ficam como estão: ${mudou.map(x => esc(x.it.mn)).join(', ')}.</small>` : '') });
   if (ok !== true) return;
   const u = usuarioAtual(), agora = DB.agora(), upd = {};
+  agend.forEach(({ id, p, k, it }) => {
+    upd[`agendados/${p.alvo}/${k}`] = null;
+    upd[`historicoExames/${k}/${DB.novaChave('historicoExames')}`] = { descricao: `${p.alvoNome}: agendamento de ${v(it.para)} cancelado (proposta revertida)`, proposta: id, usuario: u.nome, usuarioId: u.id, em: agora };
+  });
   volta.forEach(({ id, p, cx, k, it }) => {
     const de = it.de ?? null;
     if (cx.base) {
@@ -982,6 +1018,8 @@ async function reabrirProposta(id) {
   const atual = { ...rasc(p.alvo) };
   Object.entries(p.itens || {}).forEach(([k, it]) => { atual[k] = it.para ?? null; });
   const n = await substituirRasc(p.alvo, atual);
+  await carregarVigRasc();
+  await gravarVigRasc(Object.fromEntries(Object.entries(p.itens || {}).map(([k, it]) => [`${p.alvo}|${k}`, itFuturo(it) ? excPara(k, p.alvo, it.vig) : ''])));
   fecharGaveta();
   focarAlvo(p.alvo);
   grade.alvo = null;

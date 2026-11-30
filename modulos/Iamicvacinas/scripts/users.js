@@ -280,7 +280,7 @@ function saveUser(e) {
         }
     } else {
         if (!senha || senha.length < 6) { showNotification('Informe uma senha com ao menos 6 caracteres.', 'error'); return; }
-        const newUserId = Date.now();
+        const newUserId = novoId();
         appUsers.push({ id: newUserId, nome, cpf, login, senhaHash: hashPwd(senha), grupoId: isAdminUser ? null : grupoId, isAdmin: newIsAdmin, isVendedor, isAplicador });
         logAudit('Criado', 'usuario', newUserId, nome, `Login: ${login}`);
     }
@@ -542,7 +542,7 @@ function saveGroup(e) {
             logAudit('Editado', 'grupo', id, nome, null, grpChanges);
         }
     } else {
-        const newGid = Date.now();
+        const newGid = novoId();
         appGroups.push({ id: newGid, nome, permissions });
         logAudit('Criado', 'grupo', newGid, nome, `${permissions.length} permissão(ões)`);
     }

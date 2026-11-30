@@ -14,8 +14,9 @@ const emRascExame = k => Object.values(RASC).some(r => r && k in r);
 
 async function carregarRascExames() {
   const alvos = alvosRascExames();
-  await Promise.all(alvos.map(a => carregarRascunho(a)));
+  await Promise.all([...alvos.map(a => carregarRascunho(a)), carregarVigRasc()]);
   await Promise.all(alvos.map(a => gravarRasc(a)));   // grava o que ainda estava para gravar
+  await limparVigRasc();
 }
 
 // Exames com valor no rascunho: [{ k, e, itens: [linha da proposta + alvo e cx] }]
@@ -69,6 +70,7 @@ async function abrirRascunhoExames(foco = null, just = '') {
         <button class="btn sm" id="rx-todos" onclick="marcarTodosRx()"></button>
       </div>
       <div class="pp-barra" id="rx-arred">${barraRx()}</div>
+      <div id="rx-vig"></div>
       <div id="rx-lista"></div>
       <div class="just"><label for="rx-just">Justificativa <span class="muted">(opcional)</span></label>
         <textarea id="rx-just" placeholder="Motivo do reajuste, negociação, concorrência…">${esc(just)}</textarea></div>
@@ -100,7 +102,7 @@ function desenharRascExames() {
       + htmlSintetico(alvosRascExames().filter(a => por[a]).map(a => ({ cx: por[a].cx, nome: por[a].cx.nome, itens: por[a].itens, alvo: a })), { marcaEsq: marca, cel: (x, g) => `<td class="num">${campoRx(g.alvo, x)}${sintInfo(x) ? `<small class="pp-sinf">${sintInfo(x)}</small>` : ''}</td>` }) : '')
     : alvosRascExames().filter(a => por[a]).map(a => {
     // chave UniLab só nos exames cujo valor proposto difere do que está hoje no sistema
-    const { cx, itens } = por[a], vs = pode('exames', 'editar') ? itens.filter(x => precisaVs(cx, x.k, x.para)) : [], podeVs = vs.length > 0;
+    const { cx, itens } = por[a], vs = pode('exames', 'editar') ? itens.filter(x => !vigRasc(x.k, a) && precisaVs(cx, x.k, x.para)) : [], podeVs = vs.length > 0;
     itens.forEach(x => { const kv = `${a}|${x.k}`; if (!vs.includes(x)) delete _envVs[kv]; else if (!(kv in _envVs)) _envVs[kv] = false; });
     const ab = itens.filter(x => _rx.sel.has(x.k) && x.c?.status === 'r').length, dm = itens.filter(x => _rx.sel.has(x.k) && acimaDescMax(x.desc, x.descMax, x.descTol)).length;
     return `<div class="rx-q">
@@ -119,6 +121,9 @@ function desenharRascExames() {
   document.getElementById('rx-meta').innerHTML = `<span class="tag"><i class="fa-solid fa-flask-vial"></i>${ls.length} exame(s) no rascunho</span>`
     + `<span class="tag"><i class="fa-solid fa-square-check"></i>${sel.length} marcado(s) · ${n} preço(s)</span>`
     + (ab ? `<span class="tag" style="color:var(--red)"><i class="fa-solid fa-circle-xmark"></i>${ab} abaixo do piso</span>` : '');
+  // data comum aos marcados (datas diferentes: nenhuma opção acesa)
+  const vigs = new Set(sel.flatMap(x => x.itens.map(i => vigRasc(x.k, i.alvo)))), vg = vigs.size === 1 ? [...vigs][0] : null;
+  document.getElementById('rx-vig').innerHTML = sel.length ? htmlVig(vg, 'vigRx') + `<div class="hint" style="margin-top:6px"><i class="fa-solid fa-circle-info"></i> ${vg === null ? 'Há datas diferentes entre os marcados; escolher aqui vale para todos eles.' : 'Vale para os exames marcados; o calendário ao lado do valor muda só aquele.'}</div>` : '';
   document.getElementById('rx-foco').innerHTML = _rx.foco && ls.length > 1
     ? `<button class="chip ${_rx.soFoco ? 'on' : ''}" onclick="_rx.soFoco=!_rx.soFoco;desenharRascExames()"><i class="fa-solid fa-filter"></i>Só ${esc(ESTADO.exames[_rx.foco]?.mn || '')}</button>` : '';
   const todos = vis.length && vis.every(x => _rx.sel.has(x.k));
@@ -133,7 +138,7 @@ const envVsRx = (a, v) => Object.keys(_envVs).filter(kv => kv.startsWith(a + '|'
 // Valor proposto editável: muda o rascunho na hora (vale para o envio mesmo sem sair do campo);
 // ao sair do campo, a janela recalcula. Vazio = retirar da tabela (na Particular, volta ao publicado)
 const campoRx = (a, x) => `<div class="price-in on"><span>R$</span><input type="text" inputmode="numeric" autocomplete="off" data-a="${esc(a)}" value="${moedaCampo(x.para)}"
-  placeholder="${x.cx.base ? '' : x.cx.lab ? 'remover' : 'retirar'}" oninput="editarRx(this)" onchange="desenharRascExames()" onfocus="this.select()"></div><div class="pp-var">${ppVar(x)}</div>`;
+  placeholder="${x.cx.base ? '' : x.cx.lab ? 'remover' : 'retirar'}" oninput="editarRx(this)" onchange="desenharRascExames()" onfocus="this.select()"></div><div class="pp-var">${ppVar(x)}</div>${htmlVigBt(vigExc(x.k, a), ehLab(a) || ehConv(a) ? '' : vigGeral(x.k), 'vigRxItem', x.k, a)}`;
 function editarRx(inp) {
   mascaraMoeda(inp);
   const cx = ctxAlvo(inp.dataset.a), k = inp.closest('tr').dataset.k, v = lerMoeda(inp.value);
@@ -143,6 +148,14 @@ function editarRx(inp) {
 const barraRx = () => htmlVistaPP('desenharVistaRx') + htmlArredPP('arredRx');
 function desenharVistaRx() {
   document.getElementById('rx-arred').innerHTML = barraRx();
+  desenharRascExames();
+}
+async function vigRx(v) {
+  await gravarVigRasc(Object.fromEntries(examesNoRascunho().filter(x => _rx.sel.has(x.k)).flatMap(x => [[x.k, v], ...x.itens.map(i => [`${i.alvo}|${x.k}`, ''])])));
+  desenharRascExames();
+}
+async function vigRxItem(k, v, alvo) {
+  await gravarVigRasc({ [`${alvo}|${k}`]: v });
   desenharRascExames();
 }
 function arredRx(v) {
@@ -188,7 +201,7 @@ async function enviarRascExames(publicar) {
   const sel = examesNoRascunho().filter(x => _rx.sel.has(x.k));
   if (!sel.length) return toast('Marque ao menos um exame', 'erro');
   const por = {};
-  sel.forEach(x => x.itens.forEach(i => { (por[i.alvo] ??= { cx: i.cx, itens: {}, ab: 0, dm: 0 }).itens[x.k] = { mn: x.e.mn, de: i.de ?? null, para: i.para ?? null };
+  sel.forEach(x => x.itens.forEach(i => { (por[i.alvo] ??= { cx: i.cx, itens: {}, ab: 0, dm: 0 }).itens[x.k] = { mn: x.e.mn, de: i.de ?? null, para: i.para ?? null, vig: vigRasc(x.k, i.alvo) || null };
     if (i.c?.status === 'r') por[i.alvo].ab++;
     if (acimaDescMax(i.desc, i.descMax, i.descTol)) por[i.alvo].dm++; }));
   const alvos = Object.keys(por), n = sel.reduce((s, x) => s + x.itens.length, 0);
@@ -196,13 +209,13 @@ async function enviarRascExames(publicar) {
   if (alvos.some(a => a !== 'particular') && !pode('tabelas', 'editar')) return toast('Seu grupo não pode alterar tabelas de preço', 'erro');
   if (publicar && !pode('tabelas', 'aprovar')) return toast('Seu grupo não pode publicar preços', 'erro');
   // UniLab dos divergentes ainda não marcados na janela (no envio, a marca vale quando a proposta for aprovada)
-  const marc = await perguntarUnilab(alvos.flatMap(a => Object.entries(por[a].itens).filter(([k]) => _envVs[`${a}|${k}`] !== true)
+  const marc = await perguntarUnilab(alvos.flatMap(a => Object.entries(por[a].itens).filter(([k, it]) => !itFuturo(it) && _envVs[`${a}|${k}`] !== true)
     .map(([k, it]) => ({ alvo: a, k, mn: it.mn, para: it.para }))), publicar ? 'Publicar' : 'Enviar para aprovação');
   if (!marc) return;
   const u = usuarioAtual(), just = valorCampo('rx-just').trim() || null, lote = DB.novaChave('propostas');   // um lote só por envio
   for (const a of alvos) {
     const { cx, itens } = por[a], id = DB.novaChave('propostas'), q = Object.keys(itens).length;
-    Object.keys(itens).forEach(k => { itens[k].sistemaOk = sistemaSuportado(cx) && (_envVs[`${a}|${k}`] === true || marc.has(`${a}|${k}`)) || null; });
+    Object.keys(itens).forEach(k => { itens[k].sistemaOk = !itFuturo(itens[k]) && sistemaSuportado(cx) && (_envVs[`${a}|${k}`] === true || marc.has(`${a}|${k}`)) || null; });
     const p = { alvo: a, alvoNome: cx.nome, itens, n: q, justificativa: just, autor: u.nome, autorId: u.id, em: Date.now(), status: 'pendente', origem: 'ficha', lote };
     await DB.gravar(`propostas/${id}`, { ...p, em: DB.agora() });
     if (publicar) await aplicarProposta(id, p);
@@ -211,8 +224,10 @@ async function enviarRascExames(publicar) {
     Object.keys(itens).forEach(k => definirRasc(cx, k, undefined));
     await gravarRasc(a);
   }
+  await limparVigRasc();
+  const nAg = alvos.reduce((s, a) => s + Object.values(por[a].itens).filter(itFuturo).length, 0);
   _rx = null; _envVs = {}; _ppArred = '0';
   fecharGaveta();
-  toast(publicar ? `${n} preço(s) publicados` : `${alvos.length} proposta(s) enviadas: ${n} preço(s) aguardando aprovação`);
+  toast(publicar ? txtPublicados(n, nAg) : `${alvos.length} proposta(s) enviadas: ${n} preço(s) aguardando aprovação`);
   if (document.getElementById('ex-rasc')) atualizarBotaoRascExames();
 }

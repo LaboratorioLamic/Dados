@@ -67,6 +67,7 @@ function entrarApp() {
   try { t = sessionStorage.getItem('prec-tela') || 'inicio'; } catch (e) {}
   irPara(t);
   avisoFimSimulacao();
+  efetivarAgendados();
 }
 
 document.addEventListener('keydown', e => {

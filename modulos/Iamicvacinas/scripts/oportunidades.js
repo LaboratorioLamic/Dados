@@ -915,7 +915,7 @@ function confirmDismissOpp() {
         : '';
 
     const newApp = {
-        id:                 Date.now(),
+        id:                 novoId(),
         patientId:          Number(patId),
         vaccineId:          Number(vacId),
         data:               dataPerda,

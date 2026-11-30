@@ -110,7 +110,7 @@ function vincularUsuarioAtual() {
     if (!u) { const m = appUsers.filter(x => !x.dadosLogin && _nomeChave(x.nome) === _nomeChave(perfil.nome)); if (m.length === 1) u = m[0]; }
     let mudouUsers = false, mudouDados = false;
     if (!u) {
-        u = { id: Date.now(), nome: String(perfil.nome || login).toUpperCase().trim(), cpf: _cpfMasc(cpf), login, dadosLogin: login,
+        u = { id: novoId(), nome: String(perfil.nome || login).toUpperCase().trim(), cpf: _cpfMasc(cpf), login, dadosLogin: login,
               grupoId: admin ? null : (appSettings.defaultGroupId || null), isAdmin: admin, isVendedor: false, isAplicador: false, ativo: true };
         appUsers.push(u); mudouUsers = true;
     }
@@ -218,7 +218,7 @@ function doRegister(e) {
     if (senha.length < 6) { msgEl.textContent = 'A senha deve ter ao menos 6 caracteres.'; errEl.classList.remove('hidden'); return; }
     if (senha !== senha2) { msgEl.textContent = 'As senhas não conferem.'; errEl.classList.remove('hidden'); return; }
 
-    const newUser = { id: Date.now(), nome, cpf, login, senhaHash: hashPwd(senha), grupoId: appSettings.defaultGroupId, isAdmin: false, ativo: true, isVendedor: true };
+    const newUser = { id: novoId(), nome, cpf, login, senhaHash: hashPwd(senha), grupoId: appSettings.defaultGroupId, isAdmin: false, ativo: true, isVendedor: true };
     appUsers.push(newUser);
     saveUsersData();
     logAudit('Criado', 'usuario', newUser.id, nome, `Autocadastro · Login: ${login}`);
@@ -260,7 +260,7 @@ function createFirstAdmin(e) {
     if (senha !== senha2) { msgEl.textContent = 'As senhas não conferem.'; errEl.classList.remove('hidden'); return; }
     if (senha.length < 6) { msgEl.textContent = 'A senha deve ter ao menos 6 caracteres.'; errEl.classList.remove('hidden'); return; }
 
-    const admin = { id: Date.now(), nome, cpf, login, senhaHash: hashPwd(senha), grupoId: null, isAdmin: true };
+    const admin = { id: novoId(), nome, cpf, login, senhaHash: hashPwd(senha), grupoId: null, isAdmin: true };
     appUsers.push(admin);
     saveUsersData();
     currentUser = { id: admin.id, login: admin.login, nome: admin.nome };

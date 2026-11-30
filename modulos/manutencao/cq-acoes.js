@@ -23,7 +23,7 @@ const CQ_SNNA = { sim: 'Sim', nao: 'Não', na: 'Não se aplica' };
 // Cria o registro da NC (chamado ao rejeitar ou liberar com violação)
 async function _cqNovaNC(ctx, corrida, testeId, acao, comentario) {
   const numero = await _cqProximoNumero(ctx.u, 'nc');
-  if (!numero) { showToast('Não foi possível numerar a não conformidade; registre-a manualmente.', 'error'); return null; }
+  if (!numero) { showToast('Não foi possível numerar a não conformidade. Nada foi gravado; tente novamente.', 'error'); return null; }
   const t = cqState.config.testes[testeId];
   const ct = corrida.testes[testeId];
   const ano = _cqHoje().slice(0, 4);
@@ -121,10 +121,34 @@ async function cqAbrirNC(u, ano, id) {
 
 function _cqNcPath(ctx) { return `${CQ_KEYS.acoes}/${ctx.u}/${ctx.ano}/${ctx.id}`; }
 
-async function _cqNcRender() {
+// Campos digitados e ainda não salvos (valor diferente do que veio do banco)
+function _cqNcDigitados() {
+  return [...document.querySelectorAll('#cq-modal-body input, #cq-modal-body textarea, #cq-modal-body select')].filter(el => {
+    if (el.id.startsWith('cq-nc-acao')) return false;
+    if (el.type === 'checkbox' || el.type === 'radio') return el.checked !== el.defaultChecked;
+    if (el.tagName === 'SELECT') { const d = [...el.options].find(o => o.defaultSelected) || el.options[0]; return !!d && el.value !== d.value; }
+    return el.value !== el.defaultValue;
+  }).map(el => ({ id: el.id, nome: el.name, tipo: el.type, v: el.value, on: el.checked }));
+}
+function _cqNcRepor(lista) {
+  lista.forEach(x => {
+    const marca = x.tipo === 'checkbox' || x.tipo === 'radio';
+    const el = marca ? [...document.querySelectorAll('#cq-modal-body input')].find(i => i.type === x.tipo && i.name === x.nome && i.value === x.v) : document.getElementById(x.id);
+    if (!el || el.disabled) return;
+    if (marca) { if (x.tipo === 'checkbox' || x.on) el.checked = x.on; } else el.value = x.v;
+  });
+}
+const _cqNcBase = nc => CQEngine.canonico({ i: nc.investigacao || null, c: nc.causa || null, m: nc.impacto || null });
+// manter: repõe o que estava digitado e não salvo
+async function _cqNcRender({ manter = false } = {}) {
   const ctx = _cqNcAberta;
   if (!ctx) return;
-  const nc = await window.dbLoad(_cqNcPath(ctx));
+  let nc;
+  try { nc = await window.dbGet(_cqNcPath(ctx)); }
+  catch (e) { console.error('[cq] NC', e); showToast('Falha ao ler a não conformidade. Verifique a conexão.', 'error'); return; }
+  if (_cqNcAberta !== ctx) return;
+  const digitados = manter ? _cqNcDigitados() : [];
+  if (!digitados.length || !ctx.base) ctx.base = _cqNcBase(nc || {});   // com texto pendente, mantém a base para acusar conflito
   if (!nc) { document.getElementById('cq-modal-body').innerHTML = '<div class="cq-vazio">Não conformidade não encontrada.</div>'; return; }
   const aberta = nc.status === 'aberta';
   const pode = aberta && (_cqCan('liberar') || _cqCan('lancar') || _cqCan('revisar'));
@@ -193,6 +217,7 @@ async function _cqNcRender() {
     <div style="display:flex;gap:8px;">
       ${aberta && (_cqCan('liberar') || _cqCan('revisar')) ? `<button class="btn btn-primary" onclick="cqNcConcluir()" ${pend.length ? 'disabled title="Resolva as pendências"' : ''}>${CQ_ICO.check} Concluir</button>` : ''}
       <button class="btn btn-outline" onclick="cqModalClose()">Fechar</button></div>`;
+  _cqNcRepor(digitados);
 }
 
 function _cqNcRadio(nome) { return document.querySelector(`#cq-modal input[name="${nome}"]:checked`)?.value || ''; }
@@ -201,7 +226,9 @@ async function cqNcSalvar() {
   const ctx = _cqNcAberta;
   if (!ctx || !_cqPodeGravar()) return;
   const nc = await window.dbLoad(_cqNcPath(ctx));
-  if (!nc || nc.status !== 'aberta') { showToast('Esta não conformidade não está aberta.', 'error'); return; }
+  if (!nc) { showToast('Não foi possível ler a não conformidade. Nada foi salvo.', 'error'); return; }
+  if (nc.status !== 'aberta') { showToast('Esta não conformidade não está aberta.', 'error'); return; }
+  if (ctx.base && JSON.stringify(_cqNcBase(nc)) !== JSON.stringify(ctx.base)) { showToast('Outra pessoa alterou esta não conformidade. Copie o que digitou, feche e abra de novo.', 'error'); return; }
   const fatores = {};
   document.querySelectorAll('#cq-modal .cq-nc-fator').forEach(c => { if (c.checked) fatores[c.value] = true; });
   const inv = { fatores, texto: _cqVal('cq-nc-inv') };
@@ -240,11 +267,12 @@ async function cqNcAddAcao() {
     [`${p}/acoes/${tk}`]: { tipo, descricao: desc, ...ass },
     [`${p}/trilha/${_cqTk()}`]: _cqTrilhaEntry('acao', `Ação registrada: ${tipo}${desc ? ' — ' + desc : ''}`),
   });
-  if (ok) _cqNcRender(); else showToast('Falha ao gravar.', 'error');
+  if (ok) _cqNcRender({ manter: true }); else showToast('Falha ao gravar.', 'error');
 }
 
 function cqNcConcluir() {
   const ctx = _cqNcAberta;
+  if (_cqNcDigitados().length) { showToast('Salve a investigação e o impacto antes de concluir.', 'error'); return; }
   _cqPrompt({
     titulo: 'Concluir não conformidade', subtitulo: 'Assinatura do responsável pela avaliação (PALC 11.5)',
     corpo: `<div class="form-field"><label class="field-label">Conclusão <span class="required">*</span></label>
@@ -284,6 +312,8 @@ function cqNcCancelar() {
       const mot = _cqVal('cq-nc-canc');
       if (!mot) { showToast('Informe o motivo.', 'error'); return false; }
       if (!(await _cqSenhaOk()) || !_cqPodeGravar()) return false;
+      const nc = await window.dbLoad(_cqNcPath(ctx));
+      if (!nc || nc.status !== 'aberta') { showToast('Esta não conformidade não está aberta, ou não foi possível lê-la.', 'error'); return false; }
       const p = _cqNcPath(ctx);
       const ok = await window.dbUpdate({
         [`${p}/status`]: 'cancelada', [`${p}/cancelamento`]: { motivo: mot, ..._cqAssinatura() },
@@ -308,6 +338,9 @@ function cqNcEficacia() {
     onConfirm: async () => {
       const ef = _cqVal('cq-nc-ef'), txt = _cqVal('cq-nc-ef-txt');
       if (!ef || !txt) { showToast('Informe o resultado e a evidência.', 'error'); return false; }
+      if (!_cqPodeGravar()) return false;
+      const nc = await window.dbLoad(_cqNcPath(ctx));
+      if (!nc || nc.status !== 'concluida' || nc.eficacia) { showToast('Eficácia já registrada, ou não foi possível ler a não conformidade.', 'error'); return false; }
       const p = _cqNcPath(ctx);
       const ok = await window.dbUpdate({
         [`${p}/eficacia`]: { eficaz: ef === 'sim', texto: txt, ..._cqAssinatura() },

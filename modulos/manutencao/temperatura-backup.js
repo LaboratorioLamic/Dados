@@ -62,7 +62,8 @@
     // leituras existentes das unidades do arquivo (para conflitos)
     ctx.existentes = {};
     for (const u of Object.keys(b.leituras || {})) {
-      try { ctx.existentes[u] = (await rootDb.ref(`${R}/leituras/${u}`).once('value')).val() || {}; } catch { ctx.existentes[u] = {}; }
+      try { ctx.existentes[u] = (await dbLerT(`${R}/leituras/${u}`, 60000)) || {}; }
+      catch { toast('Importação cancelada: não foi possível ler as leituras atuais.', 'error'); fechar(); return; }
     }
     desenhar();
   }
@@ -149,7 +150,7 @@
     const prog = (t) => { const el = document.getElementById('temp-bk-prog'); if (el) el.textContent = t; };
     const b = ctx.backup, eu = login(), agora = new Date().toISOString(), sobrescrever = ctx.modo === 'sobrescrever';
     const orgUp = {}, novos = { ambientes: {}, setores: {} }, tempUp = {};
-    let nAt = 0, nAm = 0, nEq = 0, nLe = 0;
+    let nAt = 0, nAm = 0, nEq = 0, nLe = 0, nFora = 0;
     try {
       // 1) vínculos (ativos/salas) e equipamentos
       for (const e of Object.values(b.equipamentos || {})) {
@@ -187,7 +188,7 @@
       }
       // 2) leituras (regras: registro novo grava com o login de quem importa; sobrescrever exige editadoPor)
       Object.entries(b.leituras || {}).forEach(([u, meses]) => Object.entries(meses || {}).forEach(([ym, regs]) => Object.entries(regs || {}).forEach(([k, l]) => {
-        if (!l || l.atual == null) return;
+        if (!l || (l.atual == null && !l.abono)) { nFora++; return; }   // abono (sem leitura justificada) também é restaurado
         const ex = ctx.existentes[u]?.[ym]?.[k];
         if (ex && !sobrescrever) return;
         const reg = { ...l, importado: true, login: ex ? (ex.login || eu) : eu, loginOriginal: l.login || null };
@@ -208,7 +209,7 @@
       Object.entries(b.feriados?.datas || {}).forEach(([k, v]) => { if (!fer.datas?.[k]) ferUp[`feriados/datas/${k}`] = { nome: v?.nome || 'Feriado', por: eu, em: Date.now() }; });
       let ferMsg = '';
       if (Object.keys(ferUp).length) { try { await rootDb.ref().update(ferUp); ferMsg = `, ${Object.keys(ferUp).length} feriado(s)`; } catch { ferMsg = ' (feriados não gravados: sem permissão)'; } }
-      toast(`Importado: ${nEq} equipamento(s), ${nLe} leitura(s), ${nAt} ativo(s), ${nAm} sala(s)${ferMsg}.`, 'success');
+      toast(`Importado: ${nEq} equipamento(s), ${nLe} leitura(s), ${nAt} ativo(s), ${nAm} sala(s)${ferMsg}.${nFora ? ` ${nFora} registro(s) sem temperatura nem motivo ignorado(s).` : ''}`, 'success');
       fechar();
     } catch (e) {
       console.error('[temperatura-backup]', e);
