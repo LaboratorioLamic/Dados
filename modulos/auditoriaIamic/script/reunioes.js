@@ -2332,17 +2332,19 @@ function _renderDetail() {
 
     box.innerHTML = _detailHtml(r);
 
+    // Alturas primeiro: com os campos ainda baixos a rolagem seria cortada e o conteúdo deslocaria
+    box.querySelectorAll('textarea.reu-autogrow').forEach(t => _autogrow(t));
     const nb = box.querySelector('.reu-x-body');
     if (nb) nb.scrollTop = scroll;
     if (fk) {
         const el = box.querySelector(`[data-fk="${fk}"]`);
         if (el) {
             if (typed != null && el.value !== typed) el.value = typed;
-            el.focus();
+            el.focus({ preventScroll: true });
+            if (typed != null && el.classList.contains('reu-autogrow')) _autogrow(el);
             try { if (sel) el.setSelectionRange(sel[0], sel[1]); } catch (_) {}
         }
     }
-    box.querySelectorAll('textarea.reu-autogrow').forEach(_autogrow);
     _setSaveInd();
     _guardaRascunho();
 }
@@ -2359,8 +2361,11 @@ function _autogrow(t, tent) {
         if ((tent || 0) < 20) requestAnimationFrame(() => _autogrow(t, (tent || 0) + 1));
         return;
     }
+    // Encolher para medir pode cortar a rolagem do corpo; devolve a posição
+    const sc = t.closest('.reu-x-body'), top = sc ? sc.scrollTop : 0;
     t.style.height = 'auto';
     t.style.height = Math.max(t.classList.contains('reu-in') ? 44 : 26, t.scrollHeight + 2) + 'px';
+    if (sc && sc.scrollTop !== top) sc.scrollTop = top;
 }
 
 // Privacidade da pauta: quem não organiza nem participa só vê o que é seu. Tópico em que é
@@ -3014,12 +3019,21 @@ function reuTreeAll(tp, recolher) {
 function reuToggleCollapse(bid) { _collapsed.has(bid) ? _collapsed.delete(bid) : _collapsed.add(bid); _renderDetail(); }
 
 // --- Teclado nos blocos --------------------------------------------------------------
+// Rola só o mínimo, e só se o campo ficou fora da área visível
+function _mostraBloco(el) {
+    const sc = el.closest('.reu-x-body'); if (!sc) return;
+    const a = el.getBoundingClientRect(), b = sc.getBoundingClientRect();
+    if (a.height >= b.height) return;
+    if (a.top < b.top) sc.scrollTop -= b.top - a.top + 8;
+    else if (a.bottom > b.bottom) sc.scrollTop += a.bottom - b.bottom + 8;
+}
 function _focusBlock(bid, atEnd) {
     setTimeout(() => {
         const el = document.querySelector(`#reuDrawer [data-fk="i-${bid}"]`);
         if (!el) return;
         if (el.classList.contains('reu-bul-off') && el.previousElementSibling) reuBulEdit(el.previousElementSibling);
-        el.focus();
+        el.focus({ preventScroll: true });
+        _mostraBloco(el);
         try { const n = atEnd ? el.value.length : 0; el.setSelectionRange(n, n); } catch (_) {}
     }, 0);
 }
@@ -3128,7 +3142,7 @@ function reuBulEdit(v, e) {
     if (e && e.target.closest('a')) return;
     const ta = v.nextElementSibling; if (!ta || ta.tagName !== 'TEXTAREA') return;
     v.style.display = 'none'; ta.classList.remove('reu-bul-off');
-    _autogrow(ta); ta.focus();
+    _autogrow(ta); ta.focus({ preventScroll: true });
 }
 function reuBulBlur(ta) {
     const v = ta.previousElementSibling;
