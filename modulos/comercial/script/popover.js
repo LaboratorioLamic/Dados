@@ -10,7 +10,7 @@
 //   aoMudar: valor => {}
 // })
 // multi: true → valor é uma lista (vazia = todos), o clique alterna sem fechar e o rodapé ganha "Inverter"
-// (st.inv = vale tudo menos os marcados)
+// (st.inv = vale tudo menos os marcados; semInverter: true tira esse botão)
 
 const POPS = {};
 let popAberto = null;
@@ -87,7 +87,7 @@ function desenharPainelPop(id) {
     ${st.busca ? `<div class="pop-search"><i class="fa-solid fa-magnifying-glass"></i><input placeholder="${esc(st.busca)}" oninput="POPS['${id}'].q=this.value;POPS['${id}'].hi=0;desenharListaPop('${id}')"></div>` : ''}
     <div class="pop-list"></div>
     <div class="pop-foot"><span class="keys"><kbd>↑↓</kbd> navegar · <kbd>Enter</kbd> · <kbd>Esc</kbd></span>
-      ${st.multi ? `<button class="${st.inv ? 'on' : ''}" title="Vale tudo menos os marcados" onclick="inverterPop('${id}')"><i class="fa-solid fa-right-left"></i> Inverter</button>` : ''}
+      ${st.multi && !st.semInverter ? `<button class="${st.inv ? 'on' : ''}" title="Vale tudo menos os marcados" onclick="inverterPop('${id}')"><i class="fa-solid fa-right-left"></i> Inverter</button>` : ''}
       ${st.limpavel ? `<button onclick="definirPop('${id}','${esc(st.padrao ?? '')}')"><i class="fa-solid fa-rotate-left"></i> Limpar</button>` : ''}</div>`;
   desenharListaPop(id);
 }

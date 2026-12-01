@@ -303,28 +303,53 @@ td.nw { white-space: nowrap; }
 @media (max-width: 640px) { .form { grid-template-columns: 1fr; } }
 
 /* ── Hierarquia de valor ── */
-.hier-grid { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 14px; align-items: start; }
+.hier-grid { display: grid; grid-template-columns: 312px minmax(0, 1fr); gap: 14px; align-items: start; }
 .hier-lista { display: flex; flex-direction: column; gap: 6px; padding: 12px 18px 0; }
-.hier-i { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-card); }
+.hier-i { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-card); }
 .hier-i.topo { background: var(--cyan-light); border-color: var(--cyan); }
 .hier-i.off { opacity: .55; }
 .hier-n { width: 22px; height: 22px; border-radius: 50%; background: var(--bg-soft); color: var(--text-secondary); font-size: 11px; font-weight: 600; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
 .hier-i.topo .hier-n { background: var(--cyan); color: #fff; }
 .hier-t { flex: 1; min-width: 0; }
 .hier-t b { font-size: 13px; font-weight: 600; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.hier-t small { font-size: 11.5px; color: var(--text-muted); }
-.hier-i .acts { display: flex; gap: 2px; }
-.hier-i .acts button { width: 26px; height: 26px; }
+.hier-t small { font-size: 11.5px; color: var(--text-muted); display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hier-i .acts { display: flex; gap: 0; padding: 0; }
+.hier-i .acts button { width: 24px; height: 24px; font-size: 11px; }
+.tab-hier .hier-dm { padding-left: 3px; padding-right: 3px; text-align: center; }
+.tab-hier th.hier-dm { font-size: 10px; font-weight: 500; color: var(--text-muted); }
+td.hier-dm span { display: inline-block; min-width: 58px; padding: 3px 8px; border-radius: 20px; font-size: 11.5px; font-weight: 500; text-align: center; color: var(--text-secondary); background: var(--bg-soft); }
+td.hier-dm.g span { color: var(--green); background: color-mix(in srgb, var(--green) 12%, transparent); }
+td.hier-dm.a span { color: var(--amber); background: var(--amber-bg); }
+td.hier-dm.r span { color: var(--red); background: var(--red-bg); }
+td.hier-dm.muted span { background: none; color: var(--text-muted); opacity: .6; }
+.tab-hier .hier-dm + td[data-a], .tab-hier .hier-dm + th.num:not(.hier-dm) { border-left: 1px solid var(--border); }
+td.hier-falta { background: var(--amber-bg); }
 td.hier-bad { color: var(--red); font-weight: 600; background: var(--red-bg); }
 .hier-in { width: 92px; padding: 4px 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-card); color: inherit; font: inherit; text-align: right; outline: none; transition: var(--t); }
 .hier-in:hover { border-color: var(--border-hover); }
 .hier-in:focus { border-color: var(--cyan); box-shadow: 0 0 0 3px var(--cyan-light); }
 .hier-in.on { border-color: var(--cyan); background: var(--cyan-light); color: var(--text-primary); }
+td.hier-bad .hier-in { border-color: var(--red); }
+td.hier-bad .hier-in.on { border: 2px solid var(--red); background: color-mix(in srgb, var(--red) 22%, var(--bg-card)); color: var(--red); font-weight: 700; }
 #hier-bar { gap: 8px; flex-wrap: wrap; }
-.tab-hier th.num { max-width: 90px; overflow: hidden; text-overflow: ellipsis; }
+.tab-hier th { vertical-align: bottom; }
+.tab-hier th.num { max-width: 112px; }
+.hier-th { white-space: normal; line-height: 1.3; overflow-wrap: break-word; }
+.hier-st { flex: 1 0 100%; display: grid; grid-template-columns: repeat(3, 1fr); padding-top: 7px; border-top: 1px solid var(--border); text-align: center; }
+.hier-st > div + div { border-left: 1px solid var(--border); }
+.hier-st small { display: block; font-size: 10px; color: var(--text-muted); }
+.hier-st b { font-family: "DM Mono", monospace; font-size: 12.5px; font-weight: 500; color: var(--text-primary); }
+.hier-st b.neg { color: var(--red); }
 .hier-tag { color: var(--red); display: flex; flex-direction: column; align-items: flex-start; max-width: 120px; white-space: normal; line-height: 1.25; margin: 1px 0; }
 .hier-tag b { font-family: "DM Mono", monospace; font-size: 11px; }
 .hier-flag { color: var(--amber); }
+.hier-filtros { flex-wrap: wrap; }
+.hier-filtros .pop-wrap[hidden] { display: none; }
+.hier-brasc { color: var(--red); border-color: var(--red); }
+.hier-brasc.on { background: var(--red); color: #fff; }
+.hier-brasc[hidden] { display: none; }
+#hier-acoes { display: flex; gap: 8px; flex-wrap: wrap; }
+#hier-res:has(.pop-wrap.open) { overflow: visible; }
 @media (max-width: 1400px) { .hier-grid { grid-template-columns: 1fr; } }
 
 /* ── Tabelas cabem na largura da janela: compacta em telas menores ── */
@@ -857,3 +882,28 @@ tr.vlin.vsel td { background: var(--cyan-light); }
 .vig-bt { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--text-muted); font-size: 11px; cursor: pointer; overflow: hidden; }
 .vig-bt:hover { color: #3b82f6; background: var(--bg-soft); }
 .vig-bt input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+
+/* Rascunho de exames: os dois quadros cabem na largura da janela, sem rolagem lateral */
+#rx-lista .pp-tab { table-layout: fixed; width: 100%; font-size: 12px; }
+#rx-lista .pp-tab th, #rx-lista .pp-tab td { padding: 5px; max-width: none; min-width: 0; }
+#rx-lista .pp-tab th { font-size: 9.5px; letter-spacing: .02em; white-space: normal; overflow-wrap: anywhere; }
+#rx-lista .pp-tab th:first-child { width: 20%; }
+#rx-lista .pp-tab td.num { white-space: normal; font-size: 12px; }
+#rx-lista .pp-tab td small { font-size: 10px; white-space: normal; line-height: 1.25; }
+#rx-lista .pp-tab .pp-ex { overflow: hidden; }
+#rx-lista .pp-tab .pp-ex small { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#rx-lista .pp-tab .pp-v b { font-size: 12px; }
+#rx-lista .pp-tab .price-in { width: calc(100% - 20px); max-width: 92px; padding: 0 5px; }
+#rx-lista .pp-tab .price-in span { display: none; }
+#rx-lista .pp-tab .price-in input { width: 100%; min-width: 0; padding: 4px 0; font-size: 12px; }
+#rx-lista .pp-tab .pp-var { margin-top: 1px; }
+#rx-lista .pp-tab .rx-acts { gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
+#rx-lista .pp-tab .rx-acts .icon-btn { width: 24px; height: 24px; font-size: 10px; }
+#rx-lista .pp-sint .pp-tab td.num { vertical-align: top; }
+#rx-lista .pp-sint .pp-sth { min-width: 0; max-width: none; }
+#rx-lista .pp-qh { padding: 9px 12px; }
+#rx-lista .pp-kpis > div { padding: 7px 12px; }
+#rx-lista .pp-kpis b { font-size: 15px; }
+.drawer.centro.larga:has(#rx-lista) { width: min(1240px, 96vw); }
+/* No celular não há largura para todas as colunas: volta a rolar de lado */
+@media (max-width: 768px) { #rx-lista .pp-tab { min-width: 680px; } }

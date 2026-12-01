@@ -392,10 +392,12 @@ async function enviarProposta(publicar) {
 }
 
 // Grava os preços da proposta e marca como aprovada
-async function aplicarProposta(id, p) {
+// Monta em upd a publicação de uma proposta (preços, histórico e status) e devolve quantos preços.
+// Um mesmo upd pode juntar várias propostas: tudo entra em uma gravação só.
+function montarPublicacao(id, p, upd, extra = {}) {
   const cx = ctxAlvo(p.alvo);
   if (!cx) throw new Error('Tabela da proposta não existe mais');
-  const u = usuarioAtual(), agora = DB.agora(), upd = {};
+  const u = usuarioAtual(), agora = DB.agora();
   let n = 0;
   Object.entries(p.itens || {}).forEach(([k, it]) => {
     if (!ESTADO.exames[k]) return;
@@ -419,9 +421,14 @@ async function aplicarProposta(id, p) {
     n++;
   });
   upd[`propostas/${id}/status`] = 'aprovada';
-  upd[`propostas/${id}/decisao`] = { por: u.nome, porId: u.id, em: agora };
+  upd[`propostas/${id}/decisao`] = { por: u.nome, porId: u.id, em: agora, ...extra };
+  return n;
+}
+const registrarPublicacao = (id, p, n) => registrar('tabelas', `${ctxAlvo(p.alvo).nome}: ${txtPublicados(n, Object.entries(p.itens || {}).filter(([k, it]) => ESTADO.exames[k] && itFuturo(it)).length)} (proposta de ${p.autor})`, { proposta: id });
+async function aplicarProposta(id, p) {
+  const upd = {}, n = montarPublicacao(id, p, upd);
   await DB.mesclar('/', upd);
-  registrar('tabelas', `${cx.nome}: ${txtPublicados(n, Object.entries(p.itens || {}).filter(([k, it]) => ESTADO.exames[k] && itFuturo(it)).length)} (proposta de ${p.autor})`, { proposta: id });
+  registrarPublicacao(id, p, n);
   return n;
 }
 
@@ -927,16 +934,20 @@ async function aprovarLote(id) {
     .map(([k, it]) => ({ alvo: p.alvo, k, mn: it.mn, para: it.para ?? null }))), 'Aprovar lote');
   if (!marc) return;
   let n = 0, nRev = 0, nAg = 0;
+  const upd = {}, feitas = [];      // lote inteiro em uma gravação só
   for (const [pid, p, itens0] of ps) {
     const r = rev[pid] || {};
     const itens = Object.fromEntries(Object.entries(itens0).map(([k, it]) => [k, marc.has(`${p.alvo}|${k}`) ? { ...it, sistemaOk: true } : k in r ? { ...it, sistemaOk: null } : it]));
-    if (Object.keys(r).length) { nRev += Object.keys(r).length; await DB.mesclar(`propostas/${pid}/itens`, Object.fromEntries(Object.keys(r).map(k => [k, itens[k]]))); }
+    if (Object.keys(r).length) { nRev += Object.keys(r).length; Object.keys(r).forEach(k => { if (itens[k]) upd[`propostas/${pid}/itens/${k}`] = itens[k]; }); }
     const vm = Object.keys(itens).filter(k => (itens[k].vig || null) !== (p.itens[k].vig || null));
-    if (vm.length) await DB.mesclar(`propostas/${pid}/itens`, Object.fromEntries(vm.map(k => [k, itens[k]])));
+    vm.forEach(k => { upd[`propostas/${pid}/itens/${k}`] = itens[k]; });
     nAg += Object.keys(itens).filter(k => ESTADO.exames[k] && itFuturo(itens[k])).length;
-    n += await aplicarProposta(pid, { ...p, itens });
-    if (Object.keys(r).length) await DB.mesclar(`propostas/${pid}/decisao`, { revisados: Object.keys(r).length });
+    const q = montarPublicacao(pid, { ...p, itens }, upd, Object.keys(r).length ? { revisados: Object.keys(r).length } : {});
+    feitas.push([pid, { ...p, itens }, q]);
+    n += q;
   }
+  await DB.mesclar('/', upd);
+  feitas.forEach(f => registrarPublicacao(...f));
   _loteRev = {}; _loteId = null; _vigAprovId = null;
   fecharGaveta();
   toast(`${txtPublicados(n, nAg)} em ${L.ps.length} tabela(s)${nRev ? ` · ${nRev} revisado(s)` : ''}`);

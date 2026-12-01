@@ -42,6 +42,7 @@ function fecharGaveta() {
   document.getElementById('gaveta').classList.remove('open');
   document.getElementById('gaveta-fundo').classList.remove('open');
   if (typeof _renderAdiado !== 'undefined' && _renderAdiado && !campoEmEdicao() && usuarioAtual()) { _renderAdiado = false; renderTela(); }
+  else if (typeof redesenharHier === 'function' && !campoEmEdicao()) redesenharHier();
 }
 
 // ── Confirmação ───────────────────────────────────────────────

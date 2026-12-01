@@ -60,10 +60,10 @@ async function abrirRascunhoExames(foco = null, just = '') {
   if (!_rxVolta) _envVs = {};
   _rxVolta = null;
   abrirGaveta({
-    larga: true, centro: true, sobre: 'Rascunho de exames', titulo: temFoco ? `Confirmar envio · ${ESTADO.exames[foco].mn}` : 'Preços alterados nas fichas',
+    larga: true, centro: true, sobre: 'Rascunho de exames', titulo: temFoco ? `Confirmar envio · ${ESTADO.exames[foco].mn}` : 'Preços alterados',
     meta: '<span id="rx-meta" style="display:contents"></span>',
     corpo: `
-      <div class="alert x"><i class="fa-solid fa-pen-to-square"></i><div>Preços alterados na ficha dos exames ficam aqui até serem enviados. Marque os exames, confira os valores e envie: tudo vai num <b>lote</b> só, uma única aprovação.</div></div>
+      <div class="alert x"><i class="fa-solid fa-pen-to-square"></i><div>Preços alterados nas fichas, nas tabelas e na hierarquia ficam aqui até serem enviados. Marque os exames, confira os valores e envie: tudo vai num <b>lote</b> só, uma única aprovação.</div></div>
       <div class="toolbar rx-bar">
         <div class="search"><i class="fa-solid fa-magnifying-glass"></i><input id="rx-q" placeholder="Filtrar mnemônico ou nome…" autocomplete="off" oninput="_rx.q=this.value;desenharRascExames()"></div>
         <span id="rx-foco"></span>
@@ -213,12 +213,23 @@ async function enviarRascExames(publicar) {
     .map(([k, it]) => ({ alvo: a, k, mn: it.mn, para: it.para }))), publicar ? 'Publicar' : 'Enviar para aprovação');
   if (!marc) return;
   const u = usuarioAtual(), just = valorCampo('rx-just').trim() || null, lote = DB.novaChave('propostas');   // um lote só por envio
+  const upd = {}, feitas = [];      // todas as tabelas em uma gravação só: publica tudo ou nada
   for (const a of alvos) {
     const { cx, itens } = por[a], id = DB.novaChave('propostas'), q = Object.keys(itens).length;
     Object.keys(itens).forEach(k => { itens[k].sistemaOk = !itFuturo(itens[k]) && sistemaSuportado(cx) && (_envVs[`${a}|${k}`] === true || marc.has(`${a}|${k}`)) || null; });
     const p = { alvo: a, alvoNome: cx.nome, itens, n: q, justificativa: just, autor: u.nome, autorId: u.id, em: Date.now(), status: 'pendente', origem: 'ficha', lote };
-    await DB.gravar(`propostas/${id}`, { ...p, em: DB.agora() });
-    if (publicar) await aplicarProposta(id, p);
+    const pub = {};
+    const np = publicar ? montarPublicacao(id, p, pub) : 0;
+    // a proposta vai inteira: status e decisão entram nela (o Firebase não aceita o nó e um filho dele juntos)
+    upd[`propostas/${id}`] = { ...p, em: DB.agora(), ...(publicar ? { status: 'aprovada', decisao: pub[`propostas/${id}/decisao`] } : {}) };
+    Object.entries(pub).forEach(([c, v]) => { if (!c.startsWith(`propostas/${id}/`)) upd[c] = v; });
+    Object.keys(itens).forEach(k => { upd[`rascunhos/${a}/${u.id}/${k}`] = null; });
+    feitas.push({ a, cx, id, p, q, np, itens });
+  }
+  try { await DB.mesclar('/', upd); }
+  catch (e) { console.error(e); return toast('Nada foi gravado: falha ao enviar o lote', 'erro'); }
+  for (const { a, cx, id, p, q, np, itens } of feitas) {
+    if (publicar) registrarPublicacao(id, p, np);
     else registrar('tabelas', `${cx.nome}: proposta com ${q} preço(s) enviada (rascunho de exames)`, { proposta: id });
     // enviado: sai do rascunho
     Object.keys(itens).forEach(k => definirRasc(cx, k, undefined));
