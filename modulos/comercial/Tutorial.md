@@ -1,6 +1,6 @@
 # COMERCIAL LAMIC — Tutoriais
 
-Revisão: 30/11/2026 · 30 tutoriais · fonte de verdade: [`script/tutoriais.js`](script/tutoriais.js)
+Revisão: 01/12/2026 · 30 tutoriais · fonte de verdade: [`script/tutoriais.js`](script/tutoriais.js)
 
 > **Regra de manutenção (para pessoas e para o Claude)**
 >
@@ -324,7 +324,7 @@ Revisão: 30/11/2026 · 30 tutoriais · fonte de verdade: [`script/tutoriais.js`
 |---|---|---|---|
 | 1 | `#s-tabelas [onclick="abrirConfigTabela()"]` | clique | **Nova tabela** — Clique em Nova tabela. |
 | 2 | `#tb-nome` | digitar (sugestão: "Cartão Treinamento") · espera `#gaveta.open` | **Nome** — Nome da tabela, como aparece nas listas e PDFs. |
-| 3 | `#tb-ed .opt-cards` | ver | **Tipo** — Cartões e convênios ou Laboratórios apoiados (amostra chega coletada). |
+| 3 | `#tb-ed .opt-cards` | ver | **Tipo** — Cartões e convênios, Empresas e Parceiros (mesmas regras, só para diferenciar) ou Laboratórios apoiados (amostra chega coletada). |
 | 4 | `#tb-ed .fgrid` | ver | **Regras de preço** — Piso de margem e desconto de referência sobre a Particular. Abaixo ficam o desconto máximo e a sugestão de margem. |
 | 5 | `#tb-toldesc` | digitar (sugestão: "0.5") | **Tolerância de desconto** — Tolerância de desconto, em pontos percentuais: preços até esse tanto acima do desconto de referência ou do máximo (ex.: por arredondamento) não geram alerta. Vazio = alerta a partir de qualquer excesso. |
 | 6 | `#tb-tolmarg` | digitar (sugestão: "1") | **Tolerância de margem** — Tolerância de margem, em pontos percentuais abaixo da sugestão de margem: o preço sugerido arredonda para baixo quando a margem ainda fica dentro dela. Vazio = sempre para cima. |
@@ -400,7 +400,7 @@ Revisão: 30/11/2026 · 30 tutoriais · fonte de verdade: [`script/tutoriais.js`
 | 6 | `#pop-lbtab` | ver | **Tabela de referência** — Define o valor padrão, o perfil de custo e o piso de margem do laboratório. |
 | 7 | `#gaveta [onclick="gravarLaboratorio()"]` | clique · avança se deu certo | **Salvar** — Clique em Salvar. |
 | 8 | `#s-tabelas .subnav button[data-p="conv"]` | clique | **Conveniados** — Clique em Conveniados: empresas e clientes com valores próprios sobre uma tabela base. |
-| 9 | `#s-tabelas [onclick="abrirConveniado()"]` | ver | **Novo conveniado** — O cadastro do conveniado segue o mesmo modelo do laboratório. |
+| 9 | `#s-tabelas [onclick="abrirConveniado()"]` | ver | **Novo conveniado** — O cadastro do conveniado segue o mesmo modelo do laboratório. A Tabela base pode ser a Particular ou uma tabela de qualquer tipo. |
 | 10 | — (cartão central) | ver | **Pronto!** — Laboratório criado na simulação. Na grade dele, use Adicionar para incluir valores diferenciados. |
 
 ## Simulador

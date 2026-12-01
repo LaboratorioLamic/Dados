@@ -418,7 +418,7 @@ const TUTORIAIS = [
       { alvo: '#tb-nome', esperar: '#gaveta.open', titulo: 'Nome', icone: 'fa-font', acao: 'digitar', valor: 'Cartão Treinamento',
         texto: 'Nome da tabela, como aparece nas listas e PDFs.' },
       { alvo: '#tb-ed .opt-cards', titulo: 'Tipo', icone: 'fa-shapes', acao: 'ver',
-        texto: '<b>Cartões e convênios</b> ou <b>Laboratórios apoiados</b> (amostra chega coletada).' },
+        texto: '<b>Cartões e convênios</b>, <b>Empresas e Parceiros</b> (mesmas regras, só para diferenciar) ou <b>Laboratórios apoiados</b> (amostra chega coletada).' },
       { alvo: '#tb-ed .fgrid', titulo: 'Regras de preço', icone: 'fa-scale-balanced', acao: 'ver',
         texto: '<b>Piso</b> de margem e <b>desconto de referência</b> sobre a Particular. Abaixo ficam o desconto máximo e a sugestão de margem.' },
       { alvo: '#tb-toldesc', titulo: 'Tolerância de desconto', icone: 'fa-sliders', acao: 'digitar', valor: '0.5',
@@ -527,7 +527,7 @@ const TUTORIAIS = [
       { alvo: '#s-tabelas .subnav button[data-p="conv"]', titulo: 'Conveniados', icone: 'fa-handshake', acao: 'clique',
         texto: 'Clique em <b>Conveniados</b>: empresas e clientes com valores próprios sobre uma tabela base.' },
       { alvo: '#s-tabelas [onclick="abrirConveniado()"]', titulo: 'Novo conveniado', icone: 'fa-plus', acao: 'ver',
-        texto: 'O cadastro do conveniado segue o mesmo modelo do laboratório.' },
+        texto: 'O cadastro do conveniado segue o mesmo modelo do laboratório. A <b>Tabela base</b> pode ser a Particular ou uma tabela de qualquer tipo.' },
       fimTut('Laboratório criado na simulação. Na grade dele, use <b>Adicionar</b> para incluir valores diferenciados.')
     ]
   },

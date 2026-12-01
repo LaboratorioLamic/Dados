@@ -163,6 +163,8 @@ const PADRAO_TABELAS = [
 
 const TIPOS_TABELA = {
   convenio: { nome: 'Cartões e convênios', desc: 'Preço por exame, com piso de margem', icone: 'fa-id-card' },
+  // só diferencia: mesmas regras de convenio
+  empresa:  { nome: 'Empresas e Parceiros', desc: 'Preço por exame, com piso de margem', icone: 'fa-building' },
   lab:      { nome: 'Laboratórios apoiados', desc: 'Lamic-to-Lab: amostra chega coletada', icone: 'fa-building-user' }
 };
 

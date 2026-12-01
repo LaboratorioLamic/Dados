@@ -592,6 +592,7 @@ async function _onFirebaseConnected() {
     if (typeof renderUsersTable  === 'function') renderUsersTable();
     if (typeof renderGroupsTable === 'function') renderGroupsTable();
     if (currentSession) { _initTopbarSectorFilter(); applyPermissions(); }
+    if (typeof tempState !== 'undefined' && tempState.prontos) _tAtualizar();   // mnemônicos do usuário/grupo valem na hora
   });
 
   _unlockApp();

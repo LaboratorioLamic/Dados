@@ -124,12 +124,29 @@ function _tDiaUtil(a, m, d) { return TempCalc.diaUtil(tempState.feriados, a, m, 
 
 // ── equipamentos / leituras ─────────────────────────────────────
 // Mnemônicos liberados ao usuário (índice acesso/{login}.equips); sem lista = todos das unidades visíveis
-function _tEquipLiberado(e) { const l = tempState.acesso?.equips; return _tAdmin() || !l || !!l[e.id]; }
+// Vale a interseção do índice com o cadastro do usuário/grupo (índice atrasado não libera nada); até o índice chegar, nada aparece.
+function _tEquipLiberado(e) {
+  if (_tAdmin()) return true;
+  if (!tempState.acessoPronto) return false;
+  const l = tempState.acesso?.equips;
+  if (l && !l[e.id]) return false;
+  const login = _tLogin();
+  const u = typeof authState !== 'undefined' ? (authState.users || []).find(x => x && x.dadosLogin === login) : null;
+  const lista = u ? _tListaMnemonicos(u) : null;
+  return !lista || lista.includes(e.id);
+}
+// mnemônicos do usuário: grupo (lista vazia = todos) ∩ usuário (lista vazia = todos os do grupo); null = sem restrição
+function _tListaMnemonicos(u) {
+  const ids = (x) => x && typeof x === 'object' ? Object.values(x) : [];
+  const gl = ids((authState.groups || []).find(x => x.id === u.grupoId)?.tempEquipIds), ul = ids(u.tempEquipIds);
+  if (gl.length && ul.length) return ul.filter(id => gl.includes(id));
+  return ul.length ? ul : gl.length ? gl : null;
+}
 function _tEquipsDaUnidade(uid) {
   return Object.values(tempState.equipamentos || {}).filter(e => e && e.unidadeId === uid && e.ativo !== false && _tEquipLiberado(e))
     .sort((a, b) => String(a.codigo).localeCompare(String(b.codigo), 'pt-BR', { numeric: true }));
 }
-function _tLeitura(equipId, iso, turno) { return tempState.leituras[_tChave(equipId, iso, turno)] || null; }
+function _tLeitura(equipId, iso, turno) { const l = tempState.leituras[_tChave(equipId, iso, turno)]; return l && l.data === iso ? l : null; }   // a chave só tem o dia: confere o mês
 function _tAtrasado(iso, turno) { return TempCalc.atrasado(iso, turno, _tAgora()); }
 function _tAtivo(id) { return (typeof state !== 'undefined' ? state.ativos : []).find(a => a && a.id === id) || null; }
 function _tAmbiente(id) { return id && typeof orgState !== 'undefined' ? orgState.ambientes?.[id] || null : null; }
@@ -150,14 +167,14 @@ function _tPendencias(uid = tempState.unidadeId, a = tempState.ano, m = tempStat
 
 // ── inicialização ───────────────────────────────────────────────
 function tempIniciar() {
-  if (tempState.prontos) return;
+  if (tempState.prontos || !_tLogin()) return;   // sem login ainda: o índice de acesso não poderia ser ouvido
   tempState.prontos = true;
   const ag = _tAgora();
   tempState.ano = ag.getFullYear(); tempState.mes = ag.getMonth();
   rootDb.ref('rh_unidades').on('value', s => { tempState.rh = s.val() || {}; _tAtualizar(); }, e => console.warn('[temperatura] rh_unidades:', e && e.code));
   dbListenT(`${TEMP_RAIZ}/equipamentos`, v => { tempState.equipamentos = v || {}; _tAtualizar(); });
   const login = _tLogin();
-  if (login) dbListenT(`${TEMP_RAIZ}/acesso/${login}`, v => { tempState.acesso = v || null; _tAtualizar(); });
+  if (login) dbListenT(`${TEMP_RAIZ}/acesso/${login}`, v => { tempState.acesso = v || null; tempState.acessoPronto = true; _tAtualizar(); });
   if (tempPodeConfigurar()) {
     dbListenT(`${TEMP_RAIZ}/acesso`, v => { tempState.acessos = v || {}; if (document.getElementById('cpanel-temperatura')?.classList.contains('active')) tempRenderConfig(); });
     setTimeout(() => tempGravarAcessos(true), 4000);   // mantém o índice em dia com grupos/setores
@@ -211,7 +228,16 @@ function tempRender() {
   const atr = pend.filter(p => p.atrasado);
   const eqSel = tempState.equipamentos[tempState.equipSel];
   const ag = _tAgora(), hoje = _tIso(ag.getFullYear(), ag.getMonth(), ag.getDate());
+  // leituras carregadas são só do mês selecionado: em outro mês o status é o do mês, não o de hoje
+  const mesAtual = tempState.ano === ag.getFullYear() && tempState.mes === ag.getMonth();
+  const mesFuturo = _tYm(tempState.ano, tempState.mes) > hoje.slice(0, 7);
   const statusHoje = (e) => {
+    if (!mesAtual) {
+      if (e.obrigatorio === false) { const n = Object.values(tempState.leituras || {}).filter(l => l?.equipId === e.id && l.atual != null).length; return { cls: 'rot', txt: `<i class="fas fa-truck"></i> sob rotina${n ? ' · ' + n + ' no mês' : ''}` }; }
+      if (mesFuturo) return { cls: 'meio', txt: '<i class="fas fa-clock"></i> mês futuro' };
+      const n = pendUn.filter(p => p.equip.id === e.id).length;
+      return n ? { cls: 'pend', txt: `<i class="fas fa-circle-exclamation"></i> ${n} dia${n > 1 ? 's' : ''} pendente${n > 1 ? 's' : ''}` } : { cls: 'ok', txt: '<i class="fas fa-check"></i> completo' };
+    }
     if (e.obrigatorio === false) { const n = ['manha', 'tarde'].filter(t => _tLeitura(e.id, hoje, t)?.atual != null).length; return { cls: 'rot', txt: `<i class="fas fa-truck"></i> sob rotina${n ? ' · ' + n + ' hoje' : ''}` }; }
     if (!_tDiaUtil(ag.getFullYear(), ag.getMonth(), ag.getDate())) return { cls: 'ok', txt: '<i class="fas fa-mug-hot"></i> sem leitura hoje' };
     const f = ['manha', 'tarde'].filter(t => !_tOk(_tLeitura(e.id, hoje, t)));
@@ -241,16 +267,18 @@ function tempRender() {
           <i class="fas ${p.atrasado ? 'fa-circle-exclamation temp-ic-red' : 'fa-clock temp-ic-amb'}"></i>
           <div><div class="temp-ni-t">${_tBR(p.iso).slice(0, 5)} — ${_tEsc(p.equip.codigo)}</div><div class="temp-ni-s">${p.atrasado ? 'Atrasado' : 'Hoje, no prazo'} · falta ${p.faltam.map(t => TEMP_TURNOS[t].toLowerCase()).join(' e ')}</div></div>
           <i class="fas fa-chevron-right temp-ni-seta"></i></div>`).join('') || '<div class="temp-ni temp-ni-s"><i class="fas fa-circle-check temp-ic-grn"></i> Tudo preenchido</div>'}</div></div></div>
-    ${_tCan('exportarLeituras') ? `<div class="temp-chip"><button class="temp-btn" onclick="tempTogglePop('temp-pop-bkp',event)"><i class="fas fa-database"></i>Backup<i class="fas fa-chevron-down"></i></button>
+    ${_tCan('exportarLeituras') || _tCan('importarLeituras') ? `<div class="temp-chip"><button class="temp-btn" onclick="tempTogglePop('temp-pop-bkp',event)"><i class="fas fa-database"></i>Backup<i class="fas fa-chevron-down"></i></button>
       <div class="temp-pop temp-pop-dir" id="temp-pop-bkp" style="width:270px">
-        <div class="temp-it" onclick="tempEscolherPeriodo('unidade')"><span><i class="fas fa-file-export"></i> Exportar unidade (.xlsx)</span></div>
-        ${vis.length > 1 ? `<div class="temp-it" onclick="tempEscolherPeriodo('todas')"><span><i class="fas fa-file-zipper"></i> Exportar unidades visíveis</span></div>` : ''}
+        ${_tCan('exportarLeituras') ? `<div class="temp-it" onclick="tempEscolherMnemonicos('exportar')"><span><i class="fas fa-file-excel"></i> Exportar mnemônicos (.xlsx)</span></div>` : ''}
+        ${_tCan('importarLeituras') ? `<div class="temp-it" onclick="tempEscolherMnemonicos('importar')"><span><i class="fas fa-file-import"></i> Importar mnemônicos (.xlsx)</span></div>` : ''}
+        ${_tCan('exportarLeituras') ? `<div class="temp-it" onclick="tempEscolherPeriodo('unidade')"><span><i class="fas fa-file-export"></i> Exportar unidade (.xlsx)</span></div>` : ''}
+        ${_tCan('exportarLeituras') && vis.length > 1 ? `<div class="temp-it" onclick="tempEscolherPeriodo('todas')"><span><i class="fas fa-file-zipper"></i> Exportar unidades visíveis</span></div>` : ''}
       </div></div>` : ''}
     ${_tCan('lancarLeituras') && eqSel ? `<button class="temp-btn pri" onclick="tempAbrirRegistro(null, null, tempState.equipSel)" title="Registrar leituras de ${_tEsc(eqSel.codigo)}"><i class="fas fa-plus"></i>Registrar ${_tEsc(eqSel.codigo)}</button>` : ''}
   </div>
   <div class="temp-kpis">
     <div class="temp-kpi"><div class="v">${eqSel ? _tEsc(eqSel.codigo) : eqs.length}</div><div class="l">${eqSel ? 'Equipamento selecionado' : 'Equipamentos monitorados'}</div></div>
-    <div class="temp-kpi grn"><div class="v">${hojeCompletos}/${eqsObrig.length}</div><div class="l">Completos hoje${kEqs.length > eqsObrig.length ? ` · sob rotina` : ''}</div></div>
+    <div class="temp-kpi grn"><div class="v">${hojeCompletos}/${eqsObrig.length}</div><div class="l">${mesAtual ? 'Completos hoje' : 'Completos no mês'}${kEqs.length > eqsObrig.length ? ` · sob rotina` : ''}</div></div>
     <div class="temp-kpi red"><div class="v">${atr.length}</div><div class="l">Pendências atrasadas no mês</div></div>
     <div class="temp-kpi amb"><div class="v">${fora}</div><div class="l">Leituras fora da faixa no mês</div></div>
   </div>
@@ -259,7 +287,7 @@ function tempRender() {
       <div class="temp-eq-topo">
         <div class="temp-subabas">${['ativos', 'caixas'].map(k => `<button type="button" class="${tempState.eqAba === k ? 'on' : ''}" onclick="tempEqAba('${k}')"><i class="fas ${k === 'caixas' ? 'fa-truck' : 'fa-snowflake'}"></i> ${k === 'caixas' ? 'Caixas' : 'Ativos'} <em>${eqs.filter(e => _tEhCaixa(e) === (k === 'caixas')).length}</em></button>`).join('')}</div>
         <label class="temp-busca"><i class="fas fa-magnifying-glass"></i><input type="search" id="temp-eq-busca" placeholder="Buscar equipamento ou mnemônico…" value="${_tEsc(tempState.eqBusca)}" oninput="tempEqBuscar(this.value)" autocomplete="off"><button type="button" class="temp-busca-x" title="Limpar busca" onclick="tempEqLimpar()" ${tempState.eqBusca ? '' : 'hidden'}><i class="fas fa-xmark"></i></button></label>
-        <small class="temp-fx">status de hoje</small>
+        <small class="temp-fx">${mesAtual ? 'status de hoje' : 'status do mês'}</small>
       </div>
       <div class="temp-eq-lista" id="temp-eq-lista">${_tListaEquipHtml()}</div>
     </div>
@@ -858,13 +886,32 @@ function _tEscolherTurnos(alvo) {
 
 // ── backup por planilha ────────────────────────────────────────
 const TEMP_COLS = ['unidade', 'equipamento', 'ativo', 'data', 'turno', 'min', 'max', 'atual', 'responsavel', 'observacao', 'situacao'];
+let _tMnemSel = null;   // Set de ids escolhidos em exportar/importar mnemônicos
+// escolhe os mnemônicos (já marcado o selecionado na tela) e segue para período (exportar) ou arquivo (importar)
+function tempEscolherMnemonicos(acao) {
+  if (!_tCan(acao === 'importar' ? 'importarLeituras' : 'exportarLeituras')) { _tToast('Sem permissão.', 'error'); return; }
+  document.querySelectorAll('#tab-temperatura .temp-pop.open').forEach(p => p.classList.remove('open'));
+  const disp = _tUnidadesVisiveis().flatMap(u => _tEquipsDaUnidade(u.id));
+  if (!disp.length) { _tToast('Nenhum mnemônico disponível.', 'info'); return; }
+  const imp = acao === 'importar';
+  _tPickerMnemonicos({ titulo: imp ? 'Importar mnemônicos' : 'Exportar mnemônicos',
+    sub: imp ? 'Só as linhas dos mnemônicos marcados serão importadas. Use a planilha exportada como modelo.' : 'Marque os mnemônicos que entram na planilha.',
+    okTxt: imp ? 'Escolher planilha' : 'Continuar', disponiveis: disp, selecionados: tempState.equipSel ? [tempState.equipSel] : null,
+    onSalvar(lista) {
+      _tMnemSel = new Set(lista.length ? lista : disp.map(e => e.id));
+      if (!imp) { setTimeout(() => tempEscolherPeriodo('mnemonicos'), 0); return; }   // depois que o seletor fechar
+      const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.xlsx,.xls';
+      inp.onchange = () => tempImportar(inp).catch(err => { console.error('[temperatura] importar:', err); _tToast('Não foi possível ler a planilha.', 'error'); });
+      inp.click();
+    } });
+}
 // escolha do período antes de exportar: mês selecionado ou ano inteiro
 function tempEscolherPeriodo(modo) {
   document.querySelectorAll('#tab-temperatura .temp-pop.open').forEach(p => p.classList.remove('open'));
   let ov = document.getElementById('temp-ov');
   if (!ov) { ov = document.createElement('div'); ov.id = 'temp-ov'; ov.className = 'temp-ov'; document.body.appendChild(ov); }
   ov.onclick = (e) => { if (e.target === ov) ov.classList.remove('open'); };
-  const alvo = modo === 'todas' ? 'Unidades visíveis' : _tNomeUnidade(tempState.unidadeId);
+  const alvo = modo === 'mnemonicos' ? `${_tMnemSel.size} mnemônico(s)` : modo === 'todas' ? 'Unidades visíveis' : _tNomeUnidade(tempState.unidadeId);
   ov.innerHTML = `<div class="temp-modal temp-per">
     <div class="temp-eqm-h"><span class="temp-eqm-ic"><i class="fas fa-file-export"></i></span>
       <div><h3>Exportar leituras</h3><small>${_tEsc(alvo)}</small></div><button class="temp-x" onclick="document.getElementById('temp-ov').classList.remove('open')">&times;</button></div>
@@ -880,7 +927,9 @@ async function tempExportar(modo, periodo = 'mes') {
   document.querySelectorAll('#tab-temperatura .temp-pop.open').forEach(p => p.classList.remove('open'));
   try { await _tXlsx(); } catch (e) { _tToast(e.message, 'error'); return; }
   const wb = XLSX.utils.book_new();
-  const unids = modo === 'todas' ? _tUnidadesVisiveis() : _tUnidadesVisiveis().filter(u => u.id === tempState.unidadeId);
+  const ids = modo === 'mnemonicos' ? _tMnemSel : null;   // null = todos da unidade
+  const unids = ids ? _tUnidadesVisiveis().filter(u => _tEquipsDaUnidade(u.id).some(e => ids.has(e.id)))
+    : modo === 'todas' ? _tUnidadesVisiveis() : _tUnidadesVisiveis().filter(u => u.id === tempState.unidadeId);
   const L = [], E = [];
   const ymSel = `${tempState.ano}-${String(tempState.mes + 1).padStart(2, '0')}`;
   const noPeriodo = (ym) => periodo === 'ano' ? ym.startsWith(tempState.ano + '-') : ym === ymSel;
@@ -890,10 +939,11 @@ async function tempExportar(modo, periodo = 'mes') {
       let tudo;
       try { tudo = (await dbLerT(`${TEMP_RAIZ}/leituras/${u.id}`, 60000)) || {}; } catch (err) { _tToast(`Exportação cancelada: falha ao ler ${u.nome}.`, 'error'); return; }
       Object.entries(tudo).filter(([ym]) => noPeriodo(ym)).forEach(([, mes]) => Object.values(mes || {}).forEach(l => {
+        if ((ids && !ids.has(l.equipId)) || !_tEquipLiberado({ id: l.equipId })) return;
         const e = tempState.equipamentos[l.equipId];
         L.push([u.nome, e?.codigo || l.equipId, e?.ativoId ? (_tAtivo(e.ativoId)?.codigo || '') : '', l.data, l.turno, l.min, l.max, l.atual, l.nome || l.login || '', l.justificativa || '', l.abono ? 'sem leitura: ' + (TEMP_ABONOS[l.abono] || l.abono) : '']);
       }));
-      Object.values(tempState.equipamentos).filter(e => e.unidadeId === u.id).forEach(e =>
+      Object.values(tempState.equipamentos).filter(e => e.unidadeId === u.id && _tEquipLiberado(e) && (!ids || ids.has(e.id))).forEach(e =>
         E.push([u.nome, e.codigo, e.ativoId ? (_tAtivo(e.ativoId)?.codigo || '') : '', e.tipo || '', e.legenda || '', e.min, e.max, e.ativo === false ? 'arquivado' : 'ativo']));
     }
     L.sort((a, b) => String(a[0]).localeCompare(b[0]) || String(a[3]).localeCompare(b[3]) || String(a[1]).localeCompare(b[1]) || String(a[4]).localeCompare(b[4]));
@@ -908,19 +958,23 @@ async function tempExportar(modo, periodo = 'mes') {
     ['data', 'AAAA-MM-DD'], ['turno', 'manha ou tarde'], ['min / max / atual', 'número (ponto ou vírgula); atual obrigatório (exceto sem leitura); mín ≤ atual ≤ máx'],
     ['observacao', 'opcional; obrigatória em "sem leitura" (exceto limpeza)'], ['situacao', '"sem leitura: motivo" quando atual vazio'], ['chave', 'unidade + equipamento + data + turno (conflito = já existe)'],
     ['Feriados', 'só informativo: feriados são editados no portal (Administração › Feriados)']]), 'Instruções');
-  const nome = `temperatura-${modo === 'todas' ? 'unidades' : (unids[0]?.sigla || 'unidade')}-${periodo === 'ano' ? tempState.ano : ymSel}.xlsx`;
+  const alvoNome = ids?.size === 1 ? String(tempState.equipamentos[[...ids][0]]?.codigo || 'mnemonico').replace(/[^\w-]+/g, '_') : ids ? 'mnemonicos' : null;
+  const nome = `temperatura-${alvoNome ? alvoNome : modo === 'todas' ? 'unidades' : (unids[0]?.sigla || 'unidade')}-${periodo === 'ano' ? tempState.ano : ymSel}.xlsx`;
   XLSX.writeFile(wb, nome);
 }
 
 let _tImport = null;
 async function tempImportar(inp) {
-  const f = inp.files?.[0]; inp.value = ''; if (!f) return;
+  const f = inp.files?.[0]; if (!f) return;
+  const ids = _tMnemSel;   // mnemônicos marcados no seletor
   if (!_tCan('importarLeituras')) { _tToast('Sem permissão para importar leituras.', 'error'); return; }
   try { await _tXlsx(); } catch (e) { _tToast(e.message, 'error'); return; }
   const buf = await f.arrayBuffer();
   const wb = XLSX.read(buf, { type: 'array', cellDates: false });
   const ws = wb.Sheets['Leituras'] || wb.Sheets[wb.SheetNames[0]];
-  const rows = XLSX.utils.sheet_to_json(ws, { defval: '', raw: false });
+  const rows = XLSX.utils.sheet_to_json(ws, { defval: '', raw: true });   // raw: números e datas sem perda pela formatação
+  const vistos = new Set();
+  const ag = _tAgora(), hoje = _tIso(ag.getFullYear(), ag.getMonth(), ag.getDate());
   const vis = _tUnidadesVisiveis();
   const norm = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toLowerCase();
   const cache = {};
@@ -928,8 +982,10 @@ async function tempImportar(inp) {
   for (let i = 0; i < rows.length; i++) {
     const r = rows[i];
     const u = vis.find(x => norm(x.nome) === norm(r.unidade) || norm(x.sigla) === norm(r.unidade));
-    const e = u && Object.values(tempState.equipamentos).find(x => x.unidadeId === u.id && norm(x.codigo) === norm(r.equipamento));
+    const cand = u ? Object.values(tempState.equipamentos).filter(x => x && x.unidadeId === u.id && norm(x.codigo) === norm(r.equipamento)) : [];
+    const e = cand.find(x => !ids || ids.has(x.id)) || cand[0];
     let data = String(r.data || '').trim();
+    if (typeof r.data === 'number') { const p = XLSX.SSF.parse_date_code(r.data); if (p) data = _tIso(p.y, p.m - 1, p.d); }   // célula de data do Excel
     const br = data.match(/^(\d{2})\/(\d{2})\/(\d{4})$/); if (br) data = `${br[3]}-${br[2]}-${br[1]}`;
     const turno = norm(r.turno).replace('manhã', 'manha');
     const mn = _tNum(r.min), mx = _tNum(r.max), at = _tNum(r.atual), just = String(r.observacao || r.justificativa || '').trim().slice(0, 300);
@@ -938,15 +994,23 @@ async function tempImportar(inp) {
     let st = 'nova', msg = 'Nova';
     if (!u) { st = 'erro'; msg = 'Unidade não encontrada ou sem acesso'; }
     else if (!e) { st = 'erro'; msg = 'Equipamento não encontrado na unidade'; }
-    else if (!/^\d{4}-\d{2}-\d{2}$/.test(data)) { st = 'erro'; msg = 'Data inválida'; }
+    else if (ids && !ids.has(e.id)) { st = 'fora'; msg = 'Mnemônico não selecionado'; }
+    else if (!/^\d{4}-\d{2}-\d{2}$/.test(data) || isNaN(Date.parse(data)) || new Date(data).toISOString().slice(0, 10) !== data) { st = 'erro'; msg = 'Data inválida'; }
+    else if (data > hoje) { st = 'erro'; msg = 'Data futura'; }
     else if (!['manha', 'tarde'].includes(turno)) { st = 'erro'; msg = 'Turno inválido'; }
     else if (at == null && !abono) { st = 'erro'; msg = 'Atual vazio'; }
     else if (abono && abono !== 'limpeza' && just.length < 3) { st = 'erro'; msg = 'Sem leitura: falta observação'; }
     else if (!abono && ((mn != null && mn > at) || (mx != null && mx < at))) { st = 'erro'; msg = 'Mín/Máx incoerente'; }
+    else if (vistos.has(_tChave(e.id, data, turno) + data)) { st = 'erro'; msg = 'Linha repetida na planilha'; }
     else {
+      vistos.add(_tChave(e.id, data, turno) + data);
       const k = `${u.id}/${data.slice(0, 7)}`;
       if (!(k in cache)) { try { cache[k] = (await dbLerT(`${TEMP_RAIZ}/leituras/${k}`)) || {}; } catch (err) { _tToast(_T_ERRO_LER, 'error'); return; } }
-      if (cache[k][_tChave(e.id, data, turno)]) { st = 'conf'; msg = 'Já existe (conflito)'; }
+      const a = cache[k][_tChave(e.id, data, turno)];
+      if (a) {
+        const igual = (a.atual ?? null) === at && (a.abono || null) === abono && (abono || ((a.min ?? null) === mn && (a.max ?? null) === mx)) && (!just || just === (a.justificativa || ''));
+        st = igual ? 'igual' : 'conf'; msg = igual ? 'Sem alteração' : 'Já existe (conflito)';
+      }
     }
     linhas.push({ n: i + 2, r, u, e, data, turno, mn, mx, at, abono, just, st, msg, ant: st === 'conf' ? cache[`${u.id}/${data.slice(0, 7)}`][_tChave(e.id, data, turno)] : null });
   }
@@ -959,10 +1023,10 @@ function _tDesenharImport() {
   let ov = document.getElementById('temp-ov');
   if (!ov) { ov = document.createElement('div'); ov.id = 'temp-ov'; ov.className = 'temp-ov'; document.body.appendChild(ov); }
   ov.onclick = (e) => { if (e.target === ov) ov.classList.remove('open'); };
-  const cls = { nova: 'ok', conf: 'meio', erro: 'pend' };
+  const cls = { nova: 'ok', conf: 'meio', erro: 'pend', igual: 'rot', fora: 'rot' };
   ov.innerHTML = `<div class="temp-modal"><div class="temp-mh"><h3><i class="fas fa-file-import temp-ic-cy"></i> Importar planilha — prévia</h3><button class="temp-x" onclick="document.getElementById('temp-ov').classList.remove('open')">&times;</button>
     <div class="temp-mh-row"><span><i class="fas fa-file-excel"></i> ${_tEsc(arquivo)}</span><span class="temp-ic-grn"><i class="fas fa-circle-check"></i> ${c('nova')} novas</span>
-      <span class="temp-ic-amb"><i class="fas fa-code-merge"></i> ${c('conf')} conflitos</span><span class="temp-ic-red"><i class="fas fa-circle-xmark"></i> ${c('erro')} com erro</span></div>
+      <span class="temp-ic-amb"><i class="fas fa-code-merge"></i> ${c('conf')} conflitos</span><span class="temp-ic-red"><i class="fas fa-circle-xmark"></i> ${c('erro')} com erro</span>${c('igual') + c('fora') ? `<span class="temp-fx">${c('igual')} sem alteração · ${c('fora')} não selecionadas</span>` : ''}</div>
     <div class="temp-mh-row"><label>Conflito <span class="temp-seg"><button type="button" class="${sobrescrever ? '' : 'on'}" onclick="_tImport.sobrescrever=false;_tDesenharImport()">Manter atual</button><button type="button" class="${sobrescrever ? 'on' : ''}" onclick="_tImport.sobrescrever=true;_tDesenharImport()">Sobrescrever</button></span></label></div></div>
     <div class="temp-mb"><table><thead><tr><th>Linha</th><th>Unidade</th><th>Equip.</th><th>Data</th><th>Turno</th><th>Mín</th><th>Máx</th><th>Atual</th><th>Status</th></tr></thead><tbody>
     ${linhas.map(l => `<tr><td>${l.n}</td><td>${_tEsc(l.r.unidade)}</td><td>${_tEsc(l.r.equipamento)}</td><td>${_tEsc(l.data)}</td><td>${_tEsc(l.r.turno)}</td><td>${_tFmt(l.mn)}</td><td>${_tFmt(l.mx)}</td><td>${_tFmt(l.at)}</td><td><span class="temp-st ${cls[l.st]}">${_tEsc(l.msg)}</span></td></tr>`).join('') || '<tr><td colspan="9">Planilha vazia ou sem aba Leituras.</td></tr>'}
@@ -1247,10 +1311,7 @@ function tempCalcularAcessos() {
     // "Ver todas unidades" (Configurações do grupo): todas; desmarcado → só a unidade do perfil (RH)
     const unidades = {};
     if (u.isAdmin || g?.permissoes?.config?.verTodasUnidades === true) _tTodasUnidades().forEach(x => { unidades[x.id] = true; });
-    // mnemônicos: grupo (lista vazia = todos) ∩ usuário (lista vazia = todos os do grupo)
-    const gl = Array.isArray(g?.tempEquipIds) && g.tempEquipIds.length ? g.tempEquipIds : null;
-    const ul = Array.isArray(u.tempEquipIds) && u.tempEquipIds.length ? u.tempEquipIds : null;
-    const lista = gl && ul ? ul.filter(id => gl.includes(id)) : (ul || gl);
+    const lista = _tListaMnemonicos(u);
     const equips = lista ? Object.fromEntries(lista.map(id => [id, true])) : null;
     // permissões da Temperatura vindas do grupo do Manutenção (admin do Manutenção = todas)
     const pt = g?.permissoes?.temperatura || {};
@@ -1282,8 +1343,11 @@ async function tempGravarAcessos(silencioso) {
   });
   Object.keys(atual).forEach(login => { if (!calc[login]) up[`${TEMP_RAIZ}/acesso/${login}`] = null; });   // usuário saiu do Manutenção
   if (!Object.keys(up).length) { if (!silencioso) _tToast('Acessos já estão em dia.', 'info'); return; }
-  const ok = await dbUpdateT(up);
-  if (!silencioso || !ok) _tToast(ok ? `Acessos atualizados (${Object.keys(up).length}).` : 'Erro ao gravar acessos.', ok ? 'success' : 'error');
+  // um por login: um registro recusado pelas regras não impede a atualização dos outros
+  const res = await Promise.all(Object.entries(up).map(async ([k, v]) => ({ login: k.split('/').pop(), ok: await dbUpdateT({ [k]: v }) })));
+  const falhas = res.filter(x => !x.ok).map(x => x.login);
+  if (falhas.length) _tToast(`Erro ao gravar o acesso de: ${falhas.join(', ')}.`, 'error');
+  else if (!silencioso) _tToast(`Acessos atualizados (${res.length}).`, 'success');
 }
 
 // Boot: carrega as permissões do grupo do portal, reaplica o menu e abre pelo sino (#temperatura)
@@ -1332,7 +1396,7 @@ function tempResumoMnemonicos(ids) {
   if (!Array.isArray(ids) || !ids.length) return 'Temperatura: todos';
   return `Temperatura: ${ids.length} mnemônico${ids.length !== 1 ? 's' : ''}`;
 }
-// opts: { titulo, sub, disponiveis: [equip], selecionados: [id] | null (= todos), onSalvar(lista | []) }
+// opts: { titulo, sub, okTxt?, disponiveis: [equip], selecionados: [id] | null (= todos), onSalvar(lista | []) }
 function _tPickerMnemonicos(opts) {
   tempIniciar();
   const disp = opts.disponiveis.slice().sort((a, b) => _tNomeUnidade(a.unidadeId).localeCompare(_tNomeUnidade(b.unidadeId), 'pt-BR', { numeric: true }) || String(a.codigo).localeCompare(String(b.codigo), 'pt-BR', { numeric: true }));
@@ -1358,7 +1422,7 @@ function _tPickerMnemonicos(opts) {
     <div class="temp-mh-row" style="gap:10px"><label class="temp-busca" style="flex:1"><i class="fas fa-magnifying-glass"></i><input type="search" id="temp-pk-q" placeholder="Buscar mnemônico, legenda ou unidade…" autocomplete="off"></label>
       <button class="temp-btn" id="temp-pk-todos"><i class="fas fa-check-double"></i>Todos</button><button class="temp-btn" id="temp-pk-nenhum"><i class="fas fa-xmark"></i>Nenhum</button></div></div>
     <div class="temp-mb" id="temp-pk-lista"></div>
-    <div class="temp-mf"><span class="temp-msg" id="temp-pk-cont"></span><div class="temp-sp"></div><button class="temp-btn" data-fechar>Cancelar</button><button class="temp-btn pri" id="temp-pk-ok"><i class="fas fa-check"></i>Aplicar</button></div></div>`;
+    <div class="temp-mf"><span class="temp-msg" id="temp-pk-cont"></span><div class="temp-sp"></div><button class="temp-btn" data-fechar>Cancelar</button><button class="temp-btn pri" id="temp-pk-ok"><i class="fas fa-check"></i>${_tEsc(opts.okTxt || 'Aplicar')}</button></div></div>`;
   ov.querySelectorAll('[data-fechar]').forEach(b => { b.onclick = () => ov.classList.remove('open'); });
   ov.querySelector('#temp-pk-q').oninput = (e) => { q = e.target.value; desenhar(); };
   ov.querySelector('#temp-pk-todos').onclick = () => { disp.forEach(e => sel.add(e.id)); desenhar(); };

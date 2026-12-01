@@ -36,7 +36,8 @@ function selecionarConv(id) {
 let _convEd = null;
 function abrirConveniado(id) {
   const c = id ? ESTADO.conveniados[id] : null;
-  const tabs = tabelasLista().filter(t => t.tipo !== 'lab');
+  // todos os tipos, agrupados na ordem de TIPOS_TABELA
+  const tipos = Object.keys(TIPOS_TABELA), tabs = tabelasLista().sort((a, b) => tipos.indexOf(a.tipo) - tipos.indexOf(b.tipo));
   _convEd = { id: id || null, ativo: c ? c.ativo !== false : true };
   const n = c ? Object.keys(c.precos || {}).length : 0;
   abrirGaveta({
@@ -59,7 +60,7 @@ function abrirConveniado(id) {
   criarPop('pop-cvtab', {
     rotulo: 'Tabela', titulo: 'Tabela base', icone: 'fa-table-list', padrao: '',
     opcoes: () => [{ valor: '', rotulo: 'Particular', icone: 'fa-user', cor: '#00a8cc', desc: `preço praticado · mínimo ${textoRegra(null, 'piso')}` },
-      ...tabs.map(t => ({ valor: t.id, rotulo: t.nome, icone: t.icone, cor: t.cor, desc: `piso ${textoRegra(t, 'piso')} · ${resumoPerfil(t)}` }))]
+      ...tabs.map(t => ({ valor: t.id, rotulo: t.nome, icone: t.icone, cor: t.cor, grupo: TIPOS_TABELA[t.tipo]?.nome, desc: `piso ${textoRegra(t, 'piso')} · ${resumoPerfil(t)}` }))]
   });
   POPS['pop-cvtab'].valor = c?.tabelaId && ESTADO.tabelas[c.tabelaId] ? c.tabelaId : ''; desenharBotaoPop('pop-cvtab');
 }
