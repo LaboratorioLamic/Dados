@@ -524,9 +524,11 @@ function abrirLote(id, pend) {
   if (L.ps.length === 1) return abrirProposta(L.ps[0].id);
   // lote pendente: quem aprova revisa os valores aqui mesmo (_loteRev: idProposta → { exame: valor })
   const revisa = pend && pode('tabelas', 'aprovar');
+  // editar valores no lote: quem aprova ou o autor do lote (com permissão de editar tabelas); salva sem aprovar
+  const edita = pend && (revisa || (L.autorId === usuarioAtual().id && pode('tabelas', 'editar')));
   if (_loteId !== id) _loteRev = {};
   _loteId = id;
-  L.ps.sort((a, b) => String(a.alvoNome).localeCompare(String(b.alvoNome)));
+  L.ps.sort((a, b) => compararAlvosHier(a.alvo, b.alvo, a.alvoNome, b.alvoNome));   // Particular primeiro, depois a hierarquia
   vigDecisao(id);
   _vigAprovItens = L.ps.flatMap(p => Object.entries(p.itens || {}).map(([k, it]) => ({ alvo: p.alvo, k, it })));
   const marca = x => tagVig(x.it.vig, !pend) + marcaMud(x);
@@ -548,30 +550,31 @@ function abrirLote(id, pend) {
   // campo de valor revisável (lote pendente, quem aprova)
   const campoLote = (x, cx) => `<div class="price-in ${x.rv ? 'on' : ''}"><span>R$</span><input type="text" inputmode="numeric" autocomplete="off" data-pid="${esc(x.pid)}" data-k="${esc(x.k)}" value="${moedaCampo(x.para)}" placeholder="${cx.base ? '' : cx.lab ? 'sem valor' : 'fora'}" oninput="mascaraMoeda(this);revisarLote(this)" onfocus="this.select()"></div>`;
   const quadros = ppSint() ? htmlSintetico(grupos.map(p => ({ cx: p.cx, nome: p.alvoNome, itens: p.ls, status: p.status, rot: p.status !== 'aprovada' ? ` <small>${ST_PROPOSTA[p.status]?.nome || ''}</small>` : '' })),
-      revisa ? { marca: x => grupos.length === 1 ? tagVig(x.it.vig) : '', cel: (x, g) => g.status === 'pendente' && g.cx && x.e
-        ? `<td class="num" data-sint="1">${campoLote(x, g.cx)}${tagVig(x.it.vig)}<div class="pp-var">${ppVar(x)}</div><div class="delta">${x.rv ? `<span class="muted">proposto ${fmtOuFora(x.it.para ?? null, g.cx.lab)}</span>` : ''}</div><small class="pp-sinf">${sintInfo(x)}</small></td>`
+      edita ? { marca: x => grupos.length === 1 ? tagVig(x.it.vig) : '', cel: (x, g) => g.status === 'pendente' && g.cx && x.e
+        ? `<td class="num" data-sint="1">${campoLote(x, g.cx)}${tagVig(x.it.vig)}<div class="pp-var">${ppVar(x)}</div><div class="delta">${deltaLote(x.pid, x.k, x.rv, g.cx)}</div><small class="pp-sinf">${sintInfo(x)}</small></td>`
         : sintCel(x, g.cx),
         // lote com uma tabela só (vários envios dela): quadro simples
-        celPara: x => grupos[0].status === 'pendente' && grupos[0].cx && x.e ? `${campoLote(x, grupos[0].cx)}<div class="pp-var">${ppVar(x)}</div><div class="delta"></div>` : `<b>${fmtOuFora(x.para, grupos[0].cx?.lab)}</b>${ppVar(x)}` } : { marca: x => grupos.length === 1 ? tagVig(x.it.vig, !pend) : '' })
+        celPara: x => grupos[0].status === 'pendente' && grupos[0].cx && x.e ? `${campoLote(x, grupos[0].cx)}<div class="pp-var">${ppVar(x)}</div><div class="delta">${deltaLote(x.pid, x.k, x.rv, grupos[0].cx)}</div>` : `<b>${fmtOuFora(x.para, grupos[0].cx?.lab)}</b>${ppVar(x)}` } : { marca: x => grupos.length === 1 ? tagVig(x.it.vig, !pend) : '' })
     : grupos.map(p => {
     const cx = p.cx, itens = p.ls;
     return `<div style="margin-top:16px"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px">${badgeSt(p.status)}
         ${p.decisao ? `<small class="muted">por ${esc(p.decisao.por)} em ${dataHora(p.decisao.em)}${p.decisao.motivo ? ` · ${esc(p.decisao.motivo)}` : ''}</small>` : ''}
         ${p.ids.length === 1 ? `<a href="#" style="margin-left:auto;font-size:12px" onclick="abrirProposta('${p.id}');return false">detalhe <i class="fa-solid fa-chevron-right"></i></a>` : `<small class="muted" style="margin-left:auto">${p.ids.length} envios</small>`}</div>
       ${htmlQuadroProposta(cx, itens, { nome: p.alvoNome, colDe: 'Antes', colPara: p.status === 'aprovada' ? 'Publicado' : 'Proposto', marca,
-        celPara: x => revisa && p.status === 'pendente' && cx && x.e
-          ? `${campoLote(x, cx)}<div class="pp-var">${ppVar(x)}</div><div class="delta">${x.rv ? `<span class="muted">proposto ${fmtOuFora(x.it.para ?? null, cx.lab)}</span>` : ''}</div>`
+        celPara: x => edita && p.status === 'pendente' && cx && x.e
+          ? `${campoLote(x, cx)}<div class="pp-var">${ppVar(x)}</div><div class="delta">${deltaLote(x.pid, x.k, x.rv, cx)}</div>`
           : `${x.it.revisado ? `<s class="muted">${fmtOuFora(x.it.proposto, cx?.lab)}</s> ` : ''}<b>${fmtOuFora(x.para, cx?.lab)}</b>${ppVar(x)}` })}</div>`;
   }).join('');
   abrirGaveta({
     larga: true, centro: true, sobre: `Histórico · ${dataHora(L.em)}`, titulo: `${new Set(L.ps.map(p => p.alvo)).size} tabela(s) alterada(s)`,
     meta: `${L.status ? badgeSt(L.status) : ''}<span class="tag"><i class="fa-solid fa-user"></i>${esc(L.autor)}</span><span class="tag"><i class="fa-solid fa-tag"></i>${L.n} preço(s)</span><span class="tag">${resumoMudancas(L.cont)}</span>`,
     corpo: `${L.justificativa ? `<div class="pp-just"><i class="fa-solid fa-quote-left"></i><div><span>Justificativa · ${esc(L.autor)}</span><p>${esc(L.justificativa)}</p></div></div>` : ''}
-      ${pend ? `<div class="hint" style="margin:12px 0 0"><i class="fa-solid fa-layer-group"></i> Enviadas juntas: aprove o lote inteiro ou abra o <b>detalhe</b> de uma tabela para editar ou rejeitar só ela.${revisa ? ' Ajuste o valor proposto, se precisar: ao aprovar, vale o valor revisado.' : ''}</div>` : ''}
+      ${pend ? `<div class="hint" style="margin:12px 0 0"><i class="fa-solid fa-layer-group"></i> Enviadas juntas: aprove o lote inteiro ou abra o <b>detalhe</b> de uma tabela para editar ou rejeitar só ela.${revisa ? ' Ajuste o valor proposto, se precisar: <b>Salvar alterações</b> grava sem aprovar; ao aprovar, vale o valor revisado.' : edita ? ' Você pode corrigir os valores enviados: <b>Salvar alterações</b> grava sem aprovar.' : ''}</div>` : ''}
       ${revisa ? `<div id="vig-aprov">${htmlVigAprov()}</div>` : ''}
       <div class="pp-barra">${htmlVistaPP(`() => abrirLote('${id}', ${!!pend})`)}</div>${quadros}`,
-    rodape: pend && pode('tabelas', 'aprovar') ? `<button class="btn" style="margin-right:auto" onclick="fecharGaveta()">Fechar</button>
-      <button class="btn pri" id="lote-aprovar" onclick="aprovarLote('${id}')">${rotuloAprovarLote(L.ps.length)}</button>`
+    rodape: edita ? `<button class="btn" style="margin-right:auto" onclick="fecharGaveta()">Fechar</button>
+      <span id="lote-edicao" style="display:contents">${htmlEdicaoLote()}</span>
+      ${revisa ? `<button class="btn pri" id="lote-aprovar" onclick="aprovarLote('${id}')">${rotuloAprovarLote(L.ps.length)}</button>` : ''}`
       : `${L.ps.every(podeReverterProp) ? `<button class="btn perigo-txt" style="margin-right:auto" onclick="reverterPropostas(${esc(JSON.stringify(L.ps.map(p => p.id)))})" title="Volta os preços ao valor de antes e marca como cancelada"><i class="fa-solid fa-clock-rotate-left"></i>Reverter</button>` : ''}${L.ps.every(podeExcluirProp) ? `<button class="btn perigo-txt" style="margin-right:auto" onclick="excluirPropostas(${esc(JSON.stringify(L.ps.map(p => p.id)))})"><i class="fa-solid fa-trash"></i>Excluir do histórico</button>` : ''}<button class="btn" onclick="fecharGaveta()">Fechar</button>`
   });
 }
@@ -591,12 +594,84 @@ function revisarLote(inp) {
   const rev = !!_loteRev[pid] && k in _loteRev[pid], x = linhaProposta(cx, k, it.de ?? null, rev ? v : orig);
   tr.querySelector('.price-in').classList.toggle('on', rev);
   tr.querySelector('.pp-var').innerHTML = ppVar(x);
-  tr.querySelector('.delta').innerHTML = rev ? `<span class="muted">proposto ${fmtOuFora(orig, cx.lab)}</span>` : '';
+  tr.querySelector('.delta').innerHTML = deltaLote(pid, k, rev, cx);
   const d = tr.querySelector('.pp-desc'); if (d) d.innerHTML = ppDesc(x);
   const m = tr.querySelector('.pp-mrg'); if (m) m.innerHTML = ppMrg(x);
   const si = tr.querySelector('.pp-sinf'); if (si && tr.dataset.sint) si.innerHTML = sintInfo(x);
   const L = lotesHistorico(false, true).find(l => l.id === _loteId), b = document.getElementById('lote-aprovar');
   if (b && L) b.innerHTML = rotuloAprovarLote(L.ps.length);
+  const ed = document.getElementById('lote-edicao'); if (ed) ed.innerHTML = htmlEdicaoLote();
+}
+
+// Linha de apoio do valor no lote: valor proposto (com desfazer) e, se a proposta já foi editada,
+// o valor enviado originalmente (com restaurar)
+function deltaLote(pid, k, rev, cx) {
+  const it = ESTADO.propostas[pid]?.itens?.[k];
+  if (!it) return '';
+  const atual = rev ? _loteRev[pid][k] : it.para ?? null;
+  const btn = (tit, fn) => `<button type="button" class="gx-sc" title="${tit}" onclick="${fn}"><i class="fa-solid fa-rotate-left"></i></button>`;
+  const partes = [];
+  if (rev) partes.push(`<span class="muted">proposto ${fmtOuFora(it.para ?? null, cx.lab)}</span>${btn('Desfazer: volta ao valor proposto', `desfazerLote('${esc(pid)}','${esc(k)}')`)}`);
+  if (it.enviado !== undefined && precoDifere(it.enviado, atual))
+    partes.push(`<span class="muted">enviado ${fmtOuFora(it.enviado, cx.lab)}</span>${btn('Restaurar o valor enviado originalmente', `restaurarEnviadoLote('${esc(pid)}','${esc(k)}')`)}`);
+  return partes.join('<br>');
+}
+const inputLote = (pid, k) => document.querySelector(`#g-corpo input[data-pid="${CSS.escape(pid)}"][data-k="${CSS.escape(k)}"]`);
+function desfazerLote(pid, k) {
+  const inp = inputLote(pid, k), it = ESTADO.propostas[pid]?.itens?.[k];
+  if (!inp || !it) return;
+  inp.value = moedaCampo(it.para ?? null);
+  revisarLote(inp);
+}
+function restaurarEnviadoLote(pid, k) {
+  const inp = inputLote(pid, k), it = ESTADO.propostas[pid]?.itens?.[k];
+  if (!inp || !it || it.enviado === undefined) return;
+  inp.value = moedaCampo(it.enviado);
+  revisarLote(inp);
+}
+// Botões do rodapé para as alterações ainda não salvas
+function htmlEdicaoLote() {
+  const n = nRevLote();
+  return n ? `<button class="btn" onclick="desfazerTudoLote()" title="Descarta as alterações ainda não salvas"><i class="fa-solid fa-rotate-left"></i>Desfazer alterações</button>
+    <button class="btn" onclick="salvarEdicaoLote()" title="Grava os valores na proposta, sem aprovar"><i class="fa-solid fa-floppy-disk"></i>Salvar alterações (${n})</button>` : '';
+}
+function desfazerTudoLote() {
+  if (!_loteId) return;
+  _loteRev = {};
+  abrirLote(_loteId, true);
+}
+// Grava os valores editados nas propostas do lote (continuam pendentes). Na primeira edição guarda
+// o valor enviado originalmente (it.enviado), para restaurar e auditar.
+async function salvarEdicaoLote() {
+  const id = _loteId;
+  if (!id) return;
+  document.querySelectorAll('#g-corpo .pp-tab input[data-pid]').forEach(revisarLote);
+  const u = usuarioAtual(), upd = {}, regs = [];
+  for (const [pid, r] of Object.entries(_loteRev)) {
+    const p = ESTADO.propostas[pid];
+    if (!p || p.status !== 'pendente') return toast('Uma das propostas já foi decidida', 'erro');
+    const ks = Object.keys(r).filter(k => p.itens?.[k]);
+    ks.forEach(k => {
+      const it = p.itens[k];
+      upd[`propostas/${pid}/itens/${k}`] = { ...it, para: r[k], enviado: it.enviado !== undefined ? it.enviado : (it.para ?? null), sistemaOk: null };
+    });
+    if (ks.length) {
+      upd[`propostas/${pid}/editadaEm`] = DB.agora();
+      upd[`propostas/${pid}/editadaPor`] = u.nome;
+      regs.push([pid, ks]);
+    }
+  }
+  if (!regs.length) return;
+  await DB.mesclar('/', upd);
+  regs.forEach(([pid, ks]) => {
+    const p = ESTADO.propostas[pid];
+    ks.forEach(k => { const it = p.itens[k]; Object.assign(it, { enviado: it.enviado !== undefined ? it.enviado : (it.para ?? null), para: _loteRev[pid][k], sistemaOk: null }); });
+    Object.assign(p, { editadaEm: Date.now(), editadaPor: u.nome });
+    registrar('tabelas', `${p.alvoNome}: proposta editada no lote (${ks.length} valor(es))`, { proposta: pid });
+  });
+  _loteRev = {};
+  abrirLote(id, true);
+  toast('Alterações salvas · a proposta continua pendente');
 }
 
 // ── Detalhe ───────────────────────────────────────────────────
@@ -713,7 +788,7 @@ function desenharEdicaoProposta(focoK) {
         nome: p.alvoNome, colDe: 'Tabela UniLab', colPara: 'Proposto',
         semFicha: true, // a ficha tomaria a gaveta e a edição em curso se perderia
         marca: x => tagVig(x.it.vig) + ` <button type="button" class="gx-sc" style="color:var(--red)" title="Tirar o exame da proposta" onclick="peRemover(this)"><i class="fa-solid fa-xmark"></i>tirar</button>`,
-        celPara: x => `<div class="price-in on"><span>R$</span><input type="text" inputmode="numeric" autocomplete="off" value="${moedaCampo(x.para)}" placeholder="${cx.base ? '' : cx.lab ? 'remover' : 'retirar'}" oninput="mascaraMoeda(this);peEditar(this)" onfocus="this.select()"></div><div class="pp-var">${ppVar(x)}</div>`,
+        celPara: x => `<div class="price-in on"><span>R$</span><input type="text" inputmode="numeric" autocomplete="off" value="${moedaCampo(x.para)}" placeholder="${cx.base ? '' : cx.lab ? 'remover' : 'retirar'}" oninput="mascaraMoeda(this);peEditar(this)" onfocus="this.select()"></div><div class="pp-var">${ppVar(x)}</div><div class="delta pe-orig">${peOrigHTML(cx, x.k)}</div>`,
         colExtra: pode('exames', 'editar') && sistemaSuportado(cx) ? { th: 'UniLab', td: x => peChaveSis(cx, x.k) } : null
       })}
       <div class="just"><label for="pe-just">Justificativa <span class="muted">(opcional)</span></label>
@@ -741,6 +816,7 @@ function peEditar(inp) {
   tr.querySelector('.pp-mrg').innerHTML = ppMrg(x);
   const sw = tr.querySelector('[data-pes]');
   if (sw) sw.outerHTML = peChaveSis(cx, k);
+  const og = tr.querySelector('.pe-orig'); if (og) og.innerHTML = peOrigHTML(cx, k);
   const kpis = document.getElementById('pp-kpis');
   if (kpis) kpis.innerHTML = htmlKpisProposta(cx, peLinhas(cx));
 }
@@ -755,6 +831,23 @@ function peMarcarSis(k) {
   if (_propEd.sis[k]) delete _propEd.sis[k]; else _propEd.sis[k] = true;
   const el = document.querySelector(`[data-pes="${CSS.escape(k)}"]`);
   if (el) el.outerHTML = peChaveSis(cx, k);
+}
+// Valor de referência da edição: o salvo na proposta e o enviado originalmente, cada um com desfazer
+function peOrigHTML(cx, k) {
+  const ed = _propEd?.itens?.[k], salvo = ESTADO.propostas[_propEd?.id]?.itens?.[k];
+  if (!ed) return '';
+  const btn = (tit, v) => `<button type="button" class="gx-sc" title="${tit}" onclick="peRestaurar('${esc(k)}', ${v == null ? 'null' : v})"><i class="fa-solid fa-rotate-left"></i></button>`;
+  const partes = [];
+  if (salvo && precoDifere(salvo.para ?? null, ed.para ?? null)) partes.push(`<span class="muted">proposto ${fmtOuFora(salvo.para ?? null, cx.lab)}</span>${btn('Desfazer: volta ao valor da proposta', salvo.para ?? null)}`);
+  const env = ed.enviado !== undefined ? ed.enviado : undefined;
+  if (env !== undefined && precoDifere(env, ed.para ?? null) && (!salvo || precoDifere(env, salvo.para ?? null))) partes.push(`<span class="muted">enviado ${fmtOuFora(env, cx.lab)}</span>${btn('Restaurar o valor enviado originalmente', env)}`);
+  return partes.join('<br>');
+}
+function peRestaurar(k, v) {
+  const inp = [...document.querySelectorAll('#g-corpo .pp-tab tr')].find(t => t.dataset.k === k)?.querySelector('input');
+  if (!inp) return;
+  inp.value = moedaCampo(v);
+  peEditar(inp);
 }
 function peRemover(btn) {
   delete _propEd.itens[btn.closest('tr').dataset.k];
@@ -820,6 +913,11 @@ async function salvarEdicaoProposta() {
       upd[`historicoExames/${k}/${DB.novaChave('historicoExames')}`] = { descricao: `${p.alvoNome || cx.nome}: sistema atualizado ${vs(cx.sistema(k))} → ${fmt(itens[k].para)} (edição da proposta)`, usuario: u.nome, usuarioId: u.id, em: DB.agora() };
     });
   }
+  // primeira edição de um valor: guarda o enviado originalmente (restaurar e auditoria)
+  Object.entries(itens).forEach(([k, it]) => {
+    const orig = p.itens?.[k];
+    if (orig && it.enviado === undefined && precoDifere(orig.para ?? null, it.para ?? null)) it.enviado = orig.para ?? null;
+  });
   const dados = { itens, n, justificativa: _propEd.just.trim() || null, editadaEm: DB.agora(), editadaPor: u.nome };
   await DB.mesclar(`propostas/${id}`, dados);
   if (sis.length) {

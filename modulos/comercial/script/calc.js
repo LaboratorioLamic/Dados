@@ -197,7 +197,7 @@ function divergenciasSistema(k) {
   const e = ESTADO.exames[k], r = [];
   if (!e || e.ativo === false) return r;
   const dif = (a, b) => a == null || b == null ? a !== b : Math.abs(a - b) > 0.004;
-  if (e.precoPraticado && (e.precoSistema != null || e.uniPend) && dif(e.precoPraticado, e.precoSistema)) r.push({ alvo: 'particular', nome: 'Particular', salvo: e.precoPraticado, sist: e.precoSistema ?? null });
+  if (e.precoPraticado && (e.precoSistema != null || e.uniPend) && dif(e.precoPraticado, e.precoSistema)) r.push({ alvo: 'particular', nome: 'PARTICULAR', salvo: e.precoPraticado, sist: e.precoSistema ?? null });
   Object.entries(ESTADO.tabelas || {}).forEach(([id, t]) => {
     if (!t.sistema) return;
     const salvo = t.precos?.[k] ?? null, sist = t.sistema[k] ?? null;

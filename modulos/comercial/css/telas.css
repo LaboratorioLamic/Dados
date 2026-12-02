@@ -907,3 +907,11 @@ tr.vlin.vsel td { background: var(--cyan-light); }
 .drawer.centro.larga:has(#rx-lista) { width: min(1240px, 96vw); }
 /* No celular não há largura para todas as colunas: volta a rolar de lado */
 @media (max-width: 768px) { #rx-lista .pp-tab { min-width: 680px; } }
+
+/* Grade: coluna "Comparar" (preço de outra tabela; clique copia para o preço desta) */
+.gr-cmp-th { color: var(--cyan); white-space: nowrap; }
+.gr-cmp-v {
+  border: 1px dashed var(--cyan); background: transparent; color: var(--cyan);
+  font: inherit; font-variant-numeric: tabular-nums; padding: 3px 8px; border-radius: 6px; cursor: pointer;
+}
+.gr-cmp-v:hover { background: var(--cyan); color: #fff; border-style: solid; }

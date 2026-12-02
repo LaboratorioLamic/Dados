@@ -11,7 +11,7 @@ const pui = { texto: null, nome: '', analise: null, erro: '', precos: 'rascunho'
 
 function abrirImportUnilabParticular() {
   Object.assign(pui, { texto: null, nome: '', analise: null, erro: '', precos: 'rascunho', novos: pode('exames', 'criar'), novosN: false, fora: true });
-  abrirGaveta({ sobre: 'Importar do Unilab', titulo: 'Particular', corpo: '<div id="pui-corpo"></div>', rodape: '<div id="pui-rodape" style="display:contents"></div>' });
+  abrirGaveta({ sobre: 'Importar do Unilab', titulo: 'PARTICULAR', corpo: '<div id="pui-corpo"></div>', rodape: '<div id="pui-rodape" style="display:contents"></div>' });
   desenharImportUnilab();
   garantirCatalogo();          // nome, material e prazo dos exames novos
 }

@@ -100,6 +100,9 @@ function sincronizarEstado() {
         if (chave === 'permitirCadastro') ESTADO[chave] = valor !== false;
         else if (chave === 'parametros') ESTADO[chave] = valor;
         else ESTADO[chave] = valor || {};
+        // títulos de tabelas, laboratórios apoiados e conveniados sempre em maiúsculas (inclusive os já gravados)
+        if (['tabelas', 'laboratorios', 'conveniados'].includes(chave)) Object.values(ESTADO[chave]).forEach(x => { if (x && typeof x.nome === 'string') x.nome = x.nome.toLocaleUpperCase('pt-BR'); });
+        if (chave === 'propostas') Object.values(ESTADO[chave]).forEach(p => { if (p && typeof p.alvoNome === 'string') p.alvoNome = p.alvoNome.toLocaleUpperCase('pt-BR'); });
         if (['exames', 'tabelas', 'laboratorios', 'conveniados', 'agendados'].includes(chave)) sobreporAgendados();   // preço com vigência vencida já vale
         if (faltam.has(chave)) { faltam.delete(chave); if (!faltam.size) resolve(); }
         else _ouvintes.forEach(fn => fn(chave));

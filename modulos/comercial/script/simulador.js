@@ -708,7 +708,7 @@ function ctxLabSim(o = pl) {
     t, l, tab: t ? { ...t, id: o.tabelaId } : null, piso: t?.piso ?? parametro('margemMinima'), margemSug: t?.margemSugerida ?? null,
     // preço simbólico (abaixo de R$ 1,00) não serve de referência
     ref: k => { const v = t ? t.precos?.[k] ?? null : ESTADO.exames[k]?.precoPraticado || null; return precoSimbolico(v) ? null : v; },
-    refNome: t?.nome || 'Particular'
+    refNome: t?.nome || 'PARTICULAR'
   };
 }
 
@@ -788,7 +788,7 @@ function desenharSimLab() {
   criarPop('pop-pltab', {
     rotulo: 'Tabela', titulo: 'Tabela de referência', icone: 'fa-table-list', padrao: '',
     opcoes: () => [...tabelasLista().map(t => ({ valor: t.id, rotulo: t.nome, icone: t.icone, cor: t.cor, grupo: TIPOS_TABELA[t.tipo]?.nome, desc: `piso ${textoRegra(t, 'piso')} · ${resumoPerfil(t)}` })),
-      { valor: '', rotulo: 'Particular', icone: 'fa-user', cor: '#00a8cc', grupo: 'Base', desc: 'Preço praticado e custos fixos padrão' }],
+      { valor: '', rotulo: 'PARTICULAR', icone: 'fa-user', cor: '#00a8cc', grupo: 'Base', desc: 'Preço praticado e custos fixos padrão' }],
     aoMudar: v => { pl.tabelaId = v; pl.sujo = true; desenharSimLab(); }
   });
   POPS['pop-pltab'].valor = pl.tabelaId; desenharBotaoPop('pop-pltab');
@@ -1284,7 +1284,7 @@ function desenharSimCli() {
         <tbody id="pc-body"></tbody></table></div></div>`;
   criarPop('pop-pctab', {
     rotulo: 'Tabela', titulo: 'Tabela de referência', icone: 'fa-table-list', padrao: '',
-    opcoes: () => [{ valor: '', rotulo: 'Particular', icone: 'fa-user', cor: '#00a8cc', grupo: 'Base', desc: 'Preço praticado e custos fixos padrão' },
+    opcoes: () => [{ valor: '', rotulo: 'PARTICULAR', icone: 'fa-user', cor: '#00a8cc', grupo: 'Base', desc: 'Preço praticado e custos fixos padrão' },
       ...tabelasLista().map(t => ({ valor: t.id, rotulo: t.nome, icone: t.icone, cor: t.cor, grupo: TIPOS_TABELA[t.tipo]?.nome, desc: `piso ${textoRegra(t, 'piso')} · ${resumoPerfil(t)}` }))],
     aoMudar: v => { pc.tabelaId = v; pc.sujo = true; desenharSimCli(); }
   });
@@ -1646,7 +1646,7 @@ function desenharSimMed() {
       <div class="foot" id="pm-foot"></div></div>`;
   criarPop('pop-pmtab', {
     rotulo: 'Tabela', titulo: 'Tabela de referência', icone: 'fa-table-list', padrao: '',
-    opcoes: () => [{ valor: '', rotulo: 'Particular', icone: 'fa-user', cor: '#00a8cc', grupo: 'Base', desc: 'Preço praticado e custos fixos padrão' },
+    opcoes: () => [{ valor: '', rotulo: 'PARTICULAR', icone: 'fa-user', cor: '#00a8cc', grupo: 'Base', desc: 'Preço praticado e custos fixos padrão' },
       ...tabelasLista().map(t => ({ valor: t.id, rotulo: t.nome, icone: t.icone, cor: t.cor, grupo: TIPOS_TABELA[t.tipo]?.nome, desc: `piso ${textoRegra(t, 'piso')} · ${resumoPerfil(t)}` }))],
     aoMudar: v => { pm.tabelaId = v; pm.sujo = true; desenharSimMed(); }
   });

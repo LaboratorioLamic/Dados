@@ -79,7 +79,7 @@ function perfilTabela(id, m) {
 
 async function gravarConfigTabela() {
   const e = _tbEd;
-  e.nome = valorCampo('tb-nome').trim();
+  e.nome = valorCampo('tb-nome').trim().toLocaleUpperCase('pt-BR');   // títulos sempre em maiúsculas
   if (!e.nome) return toast('Informe o nome', 'erro');
   if (lista(ESTADO.tabelas).some(t => t.id !== e.id && normalizar(t.nome) === normalizar(e.nome)) || normalizar(e.nome) === 'particular') return toast('Já existe uma tabela com esse nome', 'erro');
   const erro = validarRegras();

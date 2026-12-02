@@ -193,6 +193,8 @@ function acharAlvoTut(p) {
 
 // Uma janela de confirmação que não faz parte do passo: libera a tela até ela fechar
 const modalAbertoTut = () => document.getElementById('modal').classList.contains('open');
+// janela "Exame cadastrado no UniLab?" do cadastro de exame novo
+const modalUnilabTut = () => modalAbertoTut() && /UniLab\?/.test(document.querySelector('#modal .modal-card h3')?.textContent || '');
 
 function quadroTut() {
   const c = document.getElementById('tut-camada'), p = passoTut();

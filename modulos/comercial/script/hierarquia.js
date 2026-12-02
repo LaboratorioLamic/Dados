@@ -17,7 +17,13 @@ function ordemHierarquia(soAtivas = true) {
   return [...new Set(ids)].filter(id => id && ESTADO.tabelas[id] && (!soAtivas || ESTADO.tabelas[id].ativa !== false));
 }
 const foraHierarquia = (soAtivas = true) => tabelasLista(!soAtivas).filter(t => !ordemHierarquia(false).includes(t.id)).map(t => t.id);
-const nomeAlvoHier = a => a === 'particular' ? 'Particular' : ESTADO.tabelas[a]?.nome || '?';
+// Comparador de alvos pela hierarquia: Particular, depois a ordem configurada, depois as demais por nome
+function compararAlvosHier(a, b, nomeA = nomeAlvoHier(a), nomeB = nomeAlvoHier(b)) {
+  const ordem = ordemHierarquia(false);
+  const pos = x => x === 'particular' ? -1 : (ordem.indexOf(x) < 0 ? 1e6 : ordem.indexOf(x));
+  return pos(a) - pos(b) || String(nomeA).localeCompare(String(nomeB), 'pt-BR');
+}
+const nomeAlvoHier = a => a === 'particular' ? 'PARTICULAR' : ESTADO.tabelas[a]?.nome || '?';
 
 // Preço salvo de um exame numa tabela da hierarquia
 const precoSalvoHier = (a, k) => a === 'particular' ? ESTADO.exames[k]?.precoPraticado || null : ESTADO.tabelas[a]?.precos?.[k] ?? null;
@@ -37,7 +43,7 @@ function quebrasHierarquia(k, preco = precoSalvoHier, so = null) {
   const part = !so || so.includes('particular') ? preco('particular', k) : null;
   if (part != null) foraHierarquia().filter(a => !so || so.includes(a)).forEach(a => {
     const p = preco(a, k);
-    if (p != null && p > part + TOL_HIER) q.push({ tipo: 'fora', alvo: a, nome: nomeAlvoHier(a), p, teto: { alvo: 'particular', nome: 'Particular', p: part } });
+    if (p != null && p > part + TOL_HIER) q.push({ tipo: 'fora', alvo: a, nome: nomeAlvoHier(a), p, teto: { alvo: 'particular', nome: 'PARTICULAR', p: part } });
   });
   return q;
 }
@@ -75,7 +81,7 @@ function desenharPaneHierarquia() {
   const item = (id, i) => {
     const t = ESTADO.tabelas[id], inat = t.ativa === false;
     return `<div class="hier-i ${inat ? 'off' : ''}"><span class="hier-n">${i + 1}</span><span class="po-ic" style="--c:${t.cor}"><i class="fa-solid ${t.icone}"></i></span>
-      <div class="hier-t"><b>${esc(t.nome)}</b><small>${inat ? 'inativa: fora da verificação' : `≤ ${i ? esc(ESTADO.tabelas[ordem[i - 1]].nome) : 'Particular'}`}</small></div>
+      <div class="hier-t"><b>${esc(t.nome)}</b><small>${inat ? 'inativa: fora da verificação' : `≤ ${i ? esc(ESTADO.tabelas[ordem[i - 1]].nome) : 'PARTICULAR'}`}</small></div>
       ${edit ? `<div class="acts"><button title="Subir" ${i ? '' : 'disabled'} onclick="moverHierarquia('${id}',-1)"><i class="fa-solid fa-arrow-up"></i></button><button title="Descer" ${i < ordem.length - 1 ? '' : 'disabled'} onclick="moverHierarquia('${id}',1)"><i class="fa-solid fa-arrow-down"></i></button><button title="Tirar da hierarquia" onclick="tirarHierarquia('${id}')"><i class="fa-solid fa-xmark"></i></button></div>` : ''}${htmlStatsHier(id)}</div>`;
   };
   el.innerHTML = `<div class="hier-grid">

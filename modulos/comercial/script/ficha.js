@@ -226,7 +226,7 @@ function atualizarTabsFicha() {
 function mudancasPrecoFicha() {
   if (!_fx) return [];
   const m = [], o = _fxOrig.precoPraticado ?? null, n = _fx.precoPraticado ?? null;
-  if (n != null && (o == null || Math.abs(n - o) > 0.004)) m.push({ alvo: 'particular', nome: 'Particular', de: o, para: n });
+  if (n != null && (o == null || Math.abs(n - o) > 0.004)) m.push({ alvo: 'particular', nome: 'PARTICULAR', de: o, para: n });
   Object.entries(_fxTab).forEach(([id, v]) => { if (ESTADO.tabelas[id]) m.push({ alvo: id, nome: ESTADO.tabelas[id].nome, de: ESTADO.tabelas[id].precos?.[_fxId] ?? null, para: v }); });
   return m;
 }
@@ -746,6 +746,7 @@ function abrirDadosExame(id) {
   abrirGaveta({
     sobre: id ? e.mn : 'Novo exame', titulo: id ? 'Dados do exame' : 'Cadastrar exame',
     corpo: `<div class="form-col">
+      ${campo('dx-desc', 'Nome do exame', e?.descricao || '', { tipo: 'text', ph: 'Ex.: Glicose' })}
       <div class="fgrid sem-pad" ${novo ? 'style="grid-template-columns:1.2fr 1fr 1fr"' : ''}>
         ${id ? campo('dx-mn', 'Mnemônico', e.mn, { tipo: 'text', desab: true, dica: 'não pode ser alterado' })
           : `<div class="field"><label for="dx-mn">Mnemônico</label><div class="inp" id="dx-mn-w"><input id="dx-mn" class="txt" type="text" placeholder="Ex.: GLI" autocomplete="off"
@@ -756,7 +757,6 @@ function abrirDadosExame(id) {
       </div>
       ${novo ? `<div class="dx-prev" id="dx-calc"></div>` : ''}
       ${novo && pode('tabelas', 'editar') ? `<div class="casc"><div class="casc-r"><div class="lft"><i class="fa-solid fa-table-list"></i><div>Outras tabelas<div class="s">preço do exame nas outras tabelas, enviado no mesmo lote</div></div></div>${chave(false, '_dx.outras=!_dx.outras;this.classList.toggle(\'on\');desenharTabsDx()')}</div></div><div id="dx-tabs"></div>` : ''}
-      ${campo('dx-desc', 'Nome do exame', e?.descricao || '', { tipo: 'text', ph: 'Ex.: Glicose' })}
       <div class="field"><label>Setor</label><div id="pop-dxsetor" class="block"></div></div>
       <div class="field"><label>Origem</label><div class="opt-cards" id="dx-origem">
         ${[['interno', 'Interno', 'Executado no LAMIC', 'fa-microscope'], ['apoio', 'Apoio', 'Enviado a laboratório de apoio', 'fa-truck-medical']].map(([v, t, d, ic]) =>
@@ -787,7 +787,6 @@ function abrirDadosExame(id) {
         <span class="hint">Links (Drive, PDF, formulário) da instrução do exame: aparecem clicáveis para os laboratórios apoiados no L2L.</span></div>` : ''}
       ${novo ? '<div class="sec-t"><i class="fa-solid fa-sliders"></i>Controles</div>' : ''}
       <div class="casc">
-        ${novo ? `<div class="casc-r"><div class="lft"><i class="fa-solid fa-plug-circle-xmark"></i><div>Fora do sistema do laboratório<div class="s">mnemônico não existe no catálogo</div></div></div>${chave(false, '_dx.fora=!_dx.fora;this.classList.toggle(\'on\')')}</div>` : ''}
         <div class="casc-r"><div class="lft"><i class="fa-solid fa-eye"></i><div>Exame ativo<div class="s">inativo sai das listas e das tabelas</div></div></div>${chave(_dx.ativo, '_dx.ativo=!_dx.ativo;this.classList.toggle(\'on\')')}</div></div>
     </div>`,
     rodape: `<button class="btn" onclick="${id ? `abrirFicha('${id}')` : 'fecharGaveta()'}">${id ? '<i class="fa-solid fa-arrow-left"></i>Voltar' : 'Cancelar'}</button>
@@ -1104,6 +1103,11 @@ async function gravarDadosExame() {
     if (ESTADO.exames[id] || _dx.mnDup) return toast(`Já existe o exame ${mn}: use outro mnemônico`, 'erro');
     const anx = document.getElementById('dx-anexos') ? anexosValidosDx() : {};
     if (anx.erro) return toast(anx.erro, 'erro');
+    // Confirmação obrigatória: o exame já existe no UniLab? (Não = marca "Fora do sistema")
+    const noUnilab = await confirmar({ titulo: 'Exame cadastrado no UniLab?', icone: 'fa-server', botao: 'Sim, está no UniLab', cancelar: 'Não está', semPadrao: true,
+      texto: `<span class="modal-ex"><b>${esc(mn)}</b><span>${esc(desc)}</span></span>O mnemônico <b>${esc(mn)}</b> já está cadastrado no UniLab? Se não estiver, o exame fica marcado como <b>fora do sistema</b> até ser cadastrado lá.` });
+    if (noUnilab === null) return;   // fechou a janela: não salva
+    _dx.fora = !noUnilab;
     const preco = numCampo('dx-preco');
     const custo = numCampo('dx-custo');
     if (!isNaN(custo) && custo < 0) return toast('Custo do teste inválido', 'erro');
@@ -1144,7 +1148,7 @@ async function gravarDadosExame() {
     // Particular (se proposta) e outras tabelas: um lote só, uma única aprovação
     if (modoPreco) {
       const u = usuarioAtual(), lote = DB.novaChave('propostas');
-      const alvos = [...(modoPreco === 'proposta' && preco > 0 ? [['particular', 'Particular', preco]] : []), ...tabs.map(([t, v]) => [t, ESTADO.tabelas[t].nome, v])];
+      const alvos = [...(modoPreco === 'proposta' && preco > 0 ? [['particular', 'PARTICULAR', preco]] : []), ...tabs.map(([t, v]) => [t, ESTADO.tabelas[t].nome, v])];
       for (const [alvo, nome, v] of alvos) {
         const pid = DB.novaChave('propostas');
         const p = { alvo, alvoNome: nome, itens: { [id]: { mn, de: null, para: Math.round(v * 100) / 100 } }, n: 1,

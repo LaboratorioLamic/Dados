@@ -68,7 +68,7 @@ const mascaraCnpj = v => {
 };
 
 async function gravarLaboratorio() {
-  const nome = valorCampo('lb-nome').trim();
+  const nome = valorCampo('lb-nome').trim().toLocaleUpperCase('pt-BR');   // títulos sempre em maiúsculas
   if (!nome) return toast('Informe o nome', 'erro');
   const cnpj = valorCampo('lb-cnpj').trim();
   if (cnpj && cnpj.replace(/\D/g, '').length !== 14) return toast('CNPJ deve ter 14 dígitos', 'erro');

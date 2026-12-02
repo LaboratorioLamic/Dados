@@ -49,7 +49,8 @@ function fecharGaveta() {
 // confirmar({ titulo, texto, botao, perigo }) → Promise<boolean>
 // icone/tom (opcionais) trocam o ícone e a cor do círculo: tom 'pausa' (âmbar) ou 'play' (verde)
 // Esc ou clique fora resolvem null (dispensou sem escolher); o botão de cancelar resolve false
-function confirmar({ titulo = 'Confirmar', texto = '', botao = 'Confirmar', perigo = false, icone = '', tom = '', cancelar = 'Cancelar', largura = '' } = {}) {
+function confirmar({ titulo = 'Confirmar', texto = '', botao = 'Confirmar', perigo = false, icone = '', tom = '', cancelar = 'Cancelar', largura = '', semPadrao = false } = {}) {
+  // semPadrao: nenhuma resposta pré-escolhida (Enter não confirma, nenhum botão em foco) — para perguntas que exigem leitura
   return new Promise(resolve => {
     const m = document.getElementById('modal');
     m.innerHTML = `<div class="modal-card"${largura ? ` style="max-width:min(${largura},94vw);width:100%"` : ''} role="dialog" aria-modal="true">
@@ -60,12 +61,13 @@ function confirmar({ titulo = 'Confirmar', texto = '', botao = 'Confirmar', peri
       </div>`;
     m.classList.add('open');
     const fim = r => { m.classList.remove('open'); document.removeEventListener('keydown', tecla); resolve(r); };
-    const tecla = e => { if (e.key === 'Escape') fim(null); if (e.key === 'Enter') fim(true); };
+    const tecla = e => { if (e.key === 'Escape') fim(null); if (e.key === 'Enter' && !semPadrao) fim(true); };
     m.querySelectorAll('[data-r]').forEach(b => b.onclick = () => fim(b.dataset.r === '1'));
     m.querySelector('[data-x]').onclick = () => fim(null);
     m.onclick = e => { if (e.target === m) fim(null); };
     document.addEventListener('keydown', tecla);
-    m.querySelector('[data-r="1"]').focus();
+    if (semPadrao) m.querySelector('.modal-card').setAttribute('tabindex', '-1'), m.querySelector('.modal-card').focus();
+    else m.querySelector('[data-r="1"]').focus();
   });
 }
 

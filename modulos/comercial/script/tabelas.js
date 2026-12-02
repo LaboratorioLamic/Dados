@@ -34,7 +34,7 @@ function focarAlvo(alvo) {
 // Contexto de um alvo: de onde vem o preço salvo, referência e regras de margem
 function ctxAlvo(alvo) {
   if (alvo === 'particular') return {
-    alvo, base: true, nome: 'Particular', icone: 'fa-user', cor: '#00a8cc', tab: null, descRef: 0,
+    alvo, base: true, nome: 'PARTICULAR', icone: 'fa-user', cor: '#00a8cc', tab: null, descRef: 0,
     salvo: k => ESTADO.exames[k]?.precoPraticado || null,
     sistema: k => ESTADO.exames[k]?.precoSistema ?? null,
     ref: null, piso: regraTab(null, 'piso'), pisoTxt: textoRegra(null, 'piso'), descTxt: '0%', msugTxt: '—', pisoNome: 'mínimo', todos: true
@@ -58,7 +58,7 @@ function ctxAlvo(alvo) {
       alvo, lab: true, conv: true, id, ent: c, caminho: CAMINHOS.conveniados, rotulo: 'Conveniado', nome: c.nome, icone: 'fa-handshake', cor: t?.cor || '#2a9d8f',
       tab: t ? { ...t, id: c.tabelaId } : null, descRef: 0, margemSug: t?.margemSugerida ?? null,
       salvo: k => c.precos?.[k] ?? null, sistema: () => null,
-      ref: t ? { nome: t.nome, valor: k => t.precos?.[k] ?? null } : { nome: 'Particular', valor: k => ESTADO.exames[k]?.precoPraticado || null },
+      ref: t ? { nome: t.nome, valor: k => t.precos?.[k] ?? null } : { nome: 'PARTICULAR', valor: k => ESTADO.exames[k]?.precoPraticado || null },
       piso: regraTab(t, 'piso'), pisoTxt: textoRegra(t, 'piso'), descTxt: '0%', msugTxt: textoRegra(t, 'margemSugerida'), pisoNome: t ? 'piso' : 'mínimo', todos: false
     };
   }
@@ -67,7 +67,7 @@ function ctxAlvo(alvo) {
   return {
     alvo, tabela: true, id: alvo, nome: t.nome, icone: t.icone, cor: t.cor, tab: t, descRef: t.descontoRef || 0, margemSug: t.margemSugerida ?? null,
     salvo: k => t.precos?.[k] ?? null, sistema: k => t.sistema?.[k] ?? null,
-    ref: { nome: 'Particular', valor: k => ESTADO.exames[k]?.precoPraticado || null },
+    ref: { nome: 'PARTICULAR', valor: k => ESTADO.exames[k]?.precoPraticado || null },
     piso: regraTab(t, 'piso'), pisoTxt: textoRegra(t, 'piso'), descTxt: textoRegra(t, 'descontoRef'), dmaxTxt: regraTab(t, 'descontoMax') != null ? textoRegra(t, 'descontoMax') : null, msugTxt: textoRegra(t, 'margemSugerida'), pisoNome: 'piso', todos: true
   };
 }
@@ -262,6 +262,7 @@ async function abrirGrade(alvo, contId) {
       <div class="search"><i class="fa-solid fa-magnifying-glass"></i><input id="gr-q" value="${esc(grade.q)}" placeholder="Buscar exame…" oninput="grade.q=this.value;grade.pag=1;desenharGrade()"></div>
       <div id="pop-grsetor"></div>
       <div id="pop-grfiltro"></div>
+      ${cx.lab ? '' : '<div id="pop-grcmp"></div>'}
       ${cx.lab && pode('tabelas', 'editar') ? '<div id="pop-gradd"></div>' : ''}
       <button type="button" class="btn-rasc" id="gr-rasc" onclick="abrirRascunhoGrade()"></button>
       <span class="hint"><i class="fa-solid fa-keyboard"></i> Enter / ↑ ↓ navegam entre preços</span>
@@ -282,6 +283,15 @@ async function abrirGrade(alvo, contId) {
     aoMudar: f => { grade.filtro = f; grade.pag = 1; desenharGrade(); }
   });
   if (cx.lab && pode('tabelas', 'editar')) criarPopAdicionarExame(cx);
+  // Comparar: coluna extra com o preço publicado de outra tabela (clique copia para o preço desta)
+  if (!cx.lab) criarPop('pop-grcmp', {
+    rotulo: 'Comparar', titulo: 'Comparar com outra tabela', icone: 'fa-code-compare', busca: 'Buscar tabela', limpavel: true, padrao: '',
+    opcoes: () => [{ valor: '', rotulo: 'Nenhuma', icone: 'fa-ban' },
+      ...['particular', ...tabelasLista(false).map(t => t.id)].filter(a => a !== grade.alvo && ctxAlvo(a))
+        .sort((a, b) => compararAlvosHier(a, b))
+        .map(a => { const i = alvoInfo(a); return { valor: a, rotulo: i.nome, icone: i.icone, cor: i.cor, desc: ESTADO.tabelas[a]?.ativa === false ? 'inativa' : '' }; })],
+    aoMudar: v => { grade.comparar = v; desenharGrade(); }
+  });
   await carregarRascunho(alvo);
   if (grade.alvo !== alvo) return;
   desenharGrade();
@@ -290,7 +300,7 @@ async function abrirGrade(alvo, contId) {
 function htmlCabGrade(cx) {
   const t = cx.tab, l = cx.lab ? cx.ent : null;
   const sub = cx.base ? `Tabela base: o valor editado aqui é o preço praticado do exame · mínimo ${cx.pisoTxt} · alvo do setor ou ${textoAlvoParticular()}`
-    : cx.lab ? `${[l.razaoSocial, l.cnpj ? 'CNPJ ' + l.cnpj : '', l.codConvenio ? 'convênio ' + l.codConvenio : ''].filter(Boolean).map(esc).join(' · ') || cx.rotulo}<br>${cx.conv ? `Tabela base <b>${esc(cx.ref.nome)}</b>: exame sem valor diferenciado segue o preço dela · ` : ''}Margem pelo perfil da ${esc(t?.nome || 'Particular')}: ${cx.pisoNome} ${cx.pisoTxt}${cx.margemSug != null ? ` · sugestão de margem ${cx.msugTxt}` : ''} · ${resumoPerfil(t)}`
+    : cx.lab ? `${[l.razaoSocial, l.cnpj ? 'CNPJ ' + l.cnpj : '', l.codConvenio ? 'convênio ' + l.codConvenio : ''].filter(Boolean).map(esc).join(' · ') || cx.rotulo}<br>${cx.conv ? `Tabela base <b>${esc(cx.ref.nome)}</b>: exame sem valor diferenciado segue o preço dela · ` : ''}Margem pelo perfil da ${esc(t?.nome || 'PARTICULAR')}: ${cx.pisoNome} ${cx.pisoTxt}${cx.margemSug != null ? ` · sugestão de margem ${cx.msugTxt}` : ''} · ${resumoPerfil(t)}`
     : `Piso ${cx.pisoTxt}${cx.margemSug != null ? ` · sugestão de margem ${cx.msugTxt}` : ''} · desconto de referência ${cx.descTxt}${cx.dmaxTxt ? ` e máximo ${cx.dmaxTxt}` : ''} sobre a Particular${t.toleranciaDesc ? ` (tolerância ${num(t.toleranciaDesc * 100, 1)} p.p.)` : ''}${t.toleranciaMargem ? ` · tolerância de margem ${num(t.toleranciaMargem * 100, 1)} p.p.` : ''} · ${resumoPerfil(t)}`;
   const bts = [];
   if (cx.base && pode('tabelas', 'editar')) bts.push(`<button class="btn sm" onclick="abrirImportUnilabParticular()" title="CSV da tabela Particular exportado do Unilab"><i class="fa-solid fa-file-import"></i>Importar do Unilab</button>`);
@@ -404,6 +414,10 @@ function desenharGrade() {
   if (grade.pag > n) grade.pag = n;
   const pagina = linhas.slice((grade.pag - 1) * TB_POR_PAG, grade.pag * TB_POR_PAG);
   const edit = pode('tabelas', 'editar');
+  // tabela comparada (não pode ser a própria; some se a tabela deixou de existir)
+  if (grade.comparar && (grade.comparar === cx.alvo || !ctxAlvo(grade.comparar) || cx.lab)) grade.comparar = '';
+  grade.cxCmp = grade.comparar ? ctxAlvo(grade.comparar) : null;
+  if (POPS['pop-grcmp'] && POPS['pop-grcmp'].valor !== (grade.comparar || '')) { POPS['pop-grcmp'].valor = grade.comparar || ''; desenharBotaoPop('pop-grcmp'); }
 
   const th = (r, k, cls) => thOrdem(r, k, grade.ordem, grade.dir, 'ordenarGrade', cls);
   const todasSel = linhas.length > 0 && linhas.every(x => grade.sel.has(x.k));
@@ -412,7 +426,7 @@ function desenharGrade() {
     ${th('MN', 'mn')}${th('Descrição', 'desc')}${th('Custo total', 'custo', 'num')}
     ${cx.base ? th('Sugerido', 'ref', 'num') : th(esc(cx.ref?.nome || 'Ref.'), 'ref', 'num') + th('Desc.', 'descp', 'num col-opt')}
     ${cx.lab ? '' : '<th class="num col-opt">Unilab</th>'}
-    ${th(cx.base ? 'Preço praticado' : cx.lab ? 'Valor diferenciado' : 'Preço na tabela', 'preco', 'num')}${th('Margem', 'margem', 'num')}<th>Situação</th><th></th></tr>`;
+    ${th(cx.base ? 'Preço praticado' : cx.lab ? 'Valor diferenciado' : 'Preço na tabela', 'preco', 'num')}${grade.cxCmp ? `<th class="num gr-cmp-th" title="Preço publicado em ${esc(grade.cxCmp.nome)}"><i class="fa-solid fa-code-compare"></i> ${esc(grade.cxCmp.nome)}</th>` : ''}${th('Margem', 'margem', 'num')}<th>Situação</th><th></th></tr>`;
   body.innerHTML = pagina.map(x => htmlLinhaGrade(cx, x, edit)).join('')
     || `<tr><td colspan="11">${cx.lab && !todas.length ? vazio(cx.icone, `<b>Nenhum valor diferenciado</b><br>${edit ? 'Use "Adicionar exame" para incluir exames com valor próprio.' : ''}`)
       : vazio('fa-magnifying-glass', 'Nenhum exame com esses filtros')}</td></tr>`;
@@ -448,9 +462,27 @@ function htmlLinhaGrade(cx, x, edit) {
     ${cx.lab ? '' : `<td class="num col-opt ${divg ? 'aviso' : 'muted'}">${sist != null ? fmt(sist) : '—'}${divg ? ' <i class="fa-solid fa-code-compare" title="Diferente do preço na tabela"></i>' : ''}</td>`}
     <td class="num">${x.pend ? htmlTravaProposta(x.pend, cx.lab) : `<div class="price-in ${ed ? 'on' : ''}"><span>R$</span><input type="number" step="0.01" min="0" value="${preco != null ? preco.toFixed(2) : ''}" placeholder="—" ${edit ? '' : 'disabled'}
       oninput="editarPreco(this)" onchange="desenharChipsDepois()" onkeydown="teclaGrade(event)" onfocus="this.select()"></div><div class="delta">${delta}</div>`}${chipAgendado(cx.alvo, k) ? `<a href="#" title="Ver os agendados" onclick="event.stopPropagation();abrirAgendados();return false">${chipAgendado(cx.alvo, k)}</a>` : ''}</td>
+    ${grade.cxCmp ? celulaComparar(grade.cxCmp, k, preco, edit && !x.pend) : ''}
     <td class="num" style="color:${c.status === 'r' ? 'var(--red)' : 'inherit'}">${c.margem != null ? pct(c.margem) : '—'}</td>
     <td>${tag}${x.hier.length ? ` <i class="fa-solid fa-stairs flag hier-flag" title="Quebra a hierarquia: ${esc(x.hier.map(textoQuebra).join(' · '))}"></i>` : ''}</td>
     <td class="acts">${acoes}</td></tr>`;
+}
+
+// Coluna "Comparar": preço publicado na outra tabela; clicável preenche o preço desta linha (vai ao rascunho)
+function celulaComparar(cxc, k, preco, clicavel) {
+  const v = cxc.salvo(k);
+  if (v == null) return `<td class="num muted">—</td>`;
+  const igual = preco != null && Math.abs(preco - v) <= 0.004;
+  return `<td class="num">${clicavel && !igual
+    ? `<button type="button" class="gr-cmp-v" title="Usar ${fmt(v)} como preço nesta tabela" onclick="usarComparado(this, ${v})">${fmt(v)}</button>`
+    : `<span class="${igual ? 'muted' : ''}" ${igual ? 'title="Igual ao preço desta tabela"' : ''}>${fmt(v)}${igual ? ' <i class="fa-solid fa-equals"></i>' : ''}</span>`}</td>`;
+}
+function usarComparado(btn, v) {
+  const inp = btn.closest('tr')?.querySelector('.price-in input');
+  if (!inp || inp.disabled) return;
+  inp.value = Number(v).toFixed(2);
+  editarPreco(inp);
+  desenharChipsDepois();
 }
 
 // Atualiza uma linha; digitando = não recria o campo de preço (mantém o foco)

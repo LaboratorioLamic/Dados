@@ -59,14 +59,14 @@ function abrirConveniado(id) {
   });
   criarPop('pop-cvtab', {
     rotulo: 'Tabela', titulo: 'Tabela base', icone: 'fa-table-list', padrao: '',
-    opcoes: () => [{ valor: '', rotulo: 'Particular', icone: 'fa-user', cor: '#00a8cc', desc: `preço praticado · mínimo ${textoRegra(null, 'piso')}` },
+    opcoes: () => [{ valor: '', rotulo: 'PARTICULAR', icone: 'fa-user', cor: '#00a8cc', desc: `preço praticado · mínimo ${textoRegra(null, 'piso')}` },
       ...tabs.map(t => ({ valor: t.id, rotulo: t.nome, icone: t.icone, cor: t.cor, grupo: TIPOS_TABELA[t.tipo]?.nome, desc: `piso ${textoRegra(t, 'piso')} · ${resumoPerfil(t)}` }))]
   });
   POPS['pop-cvtab'].valor = c?.tabelaId && ESTADO.tabelas[c.tabelaId] ? c.tabelaId : ''; desenharBotaoPop('pop-cvtab');
 }
 
 async function gravarConveniado() {
-  const nome = valorCampo('cv-nome').trim();
+  const nome = valorCampo('cv-nome').trim().toLocaleUpperCase('pt-BR');   // títulos sempre em maiúsculas
   if (!nome) return toast('Informe o nome', 'erro');
   const cnpj = valorCampo('cv-cnpj').trim();
   if (cnpj && cnpj.replace(/\D/g, '').length !== 14) return toast('CNPJ deve ter 14 dígitos', 'erro');

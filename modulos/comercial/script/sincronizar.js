@@ -119,7 +119,7 @@ function popsSinc() {
     criarPop(`pop-sinc-${i}`, {
       rotulo: 'Tabela', titulo: 'Tabela deste arquivo', icone: 'fa-table-list', padrao: x.alvo,
       opcoes: () => [{ valor: '', rotulo: 'Não importar', icone: 'fa-ban', cor: 'var(--gray)' },
-        { valor: 'particular', rotulo: 'Particular', icone: 'fa-user', cor: '#00a8cc', desc: 'tabela base' },
+        { valor: 'particular', rotulo: 'PARTICULAR', icone: 'fa-user', cor: '#00a8cc', desc: 'tabela base' },
         ...tabelasLista().map(t => ({ valor: t.id, rotulo: t.nome, icone: t.icone, cor: t.cor, qtd: Object.keys(t.precos || {}).length }))],
       aoMudar: v => { x.alvo = v; analisarArqSinc(x); sinc.erro = ''; desenharSinc(); }
     });
@@ -132,7 +132,7 @@ async function lerArquivosSinc(input) {
   sinc.erro = '';
   try {
     await garantirCatalogo();
-    const alvos = [['particular', 'Particular'], ...tabelasLista().map(t => [t.id, t.nome])];
+    const alvos = [['particular', 'PARTICULAR'], ...tabelasLista().map(t => [t.id, t.nome])];
     sinc.arqs = await Promise.all(fs.map(async f => {
       const bytes = new Uint8Array(await f.arrayBuffer());
       let txt = new TextDecoder('utf-8').decode(bytes);

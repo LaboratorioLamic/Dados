@@ -1,6 +1,6 @@
 # COMERCIAL LAMIC — Tutoriais
 
-Revisão: 01/12/2026 · 30 tutoriais · fonte de verdade: [`script/tutoriais.js`](script/tutoriais.js)
+Revisão: 02/12/2026 · 30 tutoriais · fonte de verdade: [`script/tutoriais.js`](script/tutoriais.js)
 
 > **Regra de manutenção (para pessoas e para o Claude)**
 >
@@ -24,7 +24,7 @@ Revisão: 01/12/2026 · 30 tutoriais · fonte de verdade: [`script/tutoriais.js`
 | 5 | `exames-buscar` | Exames | Buscar e filtrar exames | exames:ver | 10 |
 | 6 | `exames-ficha` | Exames | Ficha do exame | exames:ver | 15 |
 | 7 | `exames-alterar-preco` | Exames | Alterar preço e enviar para aprovação | exames:editar | 11 |
-| 8 | `exames-novo` | Exames | Cadastrar novo exame | exames:criar | 17 |
+| 8 | `exames-novo` | Exames | Cadastrar novo exame | exames:criar | 19 |
 | 9 | `exames-rascunho` | Exames | Rascunho de exames | exames:ver ou tabelas:ver | 14 |
 | 10 | `custos-fixos` | Custos | Custos fixos: linear ou rateado | custos:editar | 8 |
 | 11 | `custos-reagente` | Custos | Cadastrar reagente | custos:criar | 12 |
@@ -214,10 +214,12 @@ Revisão: 01/12/2026 · 30 tutoriais · fonte de verdade: [`script/tutoriais.js`
 | 11 | `#gaveta [onclick="copiarPromptInstrucao()"]` | ver · condicional | **Copiar prompt** — Copiar prompt copia o prompt de IA que organiza a instrução no padrão do catálogo (jejum, orientações, interações, conservação…). Cole numa IA junto com o texto técnico do exame e traga o resultado para o campo Instrução do exame. |
 | 12 | `#dx-anexos` | ver · condicional | **Anexos** — Links (Drive, PDF, formulário) da instrução do exame. Vão para o catálogo de instruções e aparecem clicáveis para os apoiados no L2L. Os anexos que já estão no catálogo entram sozinhos. Adicionar anexo cola um link; Enviar arquivo manda o arquivo (PDF, Word, Excel, PowerPoint ou imagem, até 30 MB) para o Google Drive e já cria o anexo com o link. |
 | 13 | `#gaveta [onclick="gravarDadosExame()"]` | clique · avança se deu certo | **Salvar** — Clique em Salvar. |
-| 14 | `#modal .modal-card` | ver · condicional | **Proposta ou publicar** — Com preço praticado ou outras tabelas preenchidas, uma janela pergunta como os preços passam a valer. Enviar como proposta (já marcado): tudo num lote só, uma única aprovação; o exame fica sem preço até lá. Publicar direto (só quem aprova): vale na hora, sem revisão. |
-| 15 | `#dx-pbal` | ver · condicional | **Comentário** — O balão abre um campo opcional para o comentário da proposta. Já vem com "Exame recém criado"; edite se quiser explicar o preço a quem aprova. |
-| 16 | `#modal [data-r="1"]` | clique · condicional · avança se deu certo | **Confirmar** — Clique em Enviar proposta. A janela do cadastro fecha sozinha (em Publicar direto, a ficha do exame abre). |
-| 17 | — (cartão central) | ver | **Pronto!** — O exame foi criado na simulação e já aparece na lista. Ao encerrar o treinamento ele é descartado. |
+| 14 | `#modal .modal-card` | ver · condicional | **Cadastrado no UniLab?** — Antes de salvar, o sistema pergunta se o mnemônico já está cadastrado no UniLab. A resposta é obrigatória e não tem padrão: Enter não confirma, é preciso clicar. |
+| 15 | `#modal [data-r="0"]` | clique · condicional · avança se deu certo | **Não está no UniLab** — O exame de treinamento não existe no UniLab: clique em Não está. |
+| 16 | `#modal .modal-card` | ver · condicional | **Proposta ou publicar** — Com preço praticado ou outras tabelas preenchidas, uma janela pergunta como os preços passam a valer. Enviar como proposta (já marcado): tudo num lote só, uma única aprovação; o exame fica sem preço até lá. Publicar direto (só quem aprova): vale na hora, sem revisão. |
+| 17 | `#dx-pbal` | ver · condicional | **Comentário** — O balão abre um campo opcional para o comentário da proposta. Já vem com "Exame recém criado"; edite se quiser explicar o preço a quem aprova. |
+| 18 | `#modal [data-r="1"]` | clique · condicional · avança se deu certo | **Confirmar** — Clique em Enviar proposta. A janela do cadastro fecha sozinha (em Publicar direto, a ficha do exame abre). |
+| 19 | — (cartão central) | ver | **Pronto!** — O exame foi criado na simulação e já aparece na lista. Ao encerrar o treinamento ele é descartado. |
 
 ### Rascunho de exames
 
