@@ -362,9 +362,18 @@ function _tDetalheHtml() {
   }
   const vinc = _tVinculo(e);
   const M = `<i class="fas fa-cloud-sun temp-ic-cy"></i>`, T = `<i class="fas fa-sun temp-ic-amb"></i>`;
-  return `<div class="temp-info"><div><small>Equipamento</small><b>${_tEsc(e.codigo)}</b></div><div><small>Tipo</small><b>${_tEsc(e.tipo || '—')}</b></div>
-      <div><small>Legenda</small><b>${_tEsc(e.legenda || '—')}</b></div><div><small>Faixa</small><b>${_tFmt(e.min)} a ${_tFmt(e.max)} ºC</b></div>
-      <div><small>Vínculo</small><b>${vinc ? _tEsc(vinc.longo) : '—'}</b></div></div>
+  // cabeçalho: identificação à esquerda; faixa, limites críticos (DP) e vínculo em cartões
+  const lim = (k) => { const l = _tLimCrit(e, k); return l ? `${_tFmt(l[0])} a ${_tFmt(l[1])} ºC` : '—'; };
+  const dpA = _tFmt(_tDp(e, T_K_ATUAL)), dpE = _tFmt(_tDp(e, T_K_EXTREMO));
+  return `<div class="temp-info">
+      <div class="temp-info-id"><span class="temp-info-ic"><i class="fas fa-temperature-half"></i></span>
+        <div><b>${_tEsc(e.codigo)}</b><small>${_tEsc(e.tipo || '—')}${e.legenda ? ' · ' + _tEsc(e.legenda) : ''}</small></div></div>
+      <div class="temp-info-cards">
+        <div class="temp-info-c ok"><small><i class="fas fa-check"></i> Faixa aceitável</small><b>${_tFmt(e.min)} a ${_tFmt(e.max)} ºC</b></div>
+        <div class="temp-info-c crit"><small><i class="fas fa-triangle-exclamation"></i> Crítico atual · ${dpA} DP</small><b>${lim(T_K_ATUAL)}</b></div>
+        <div class="temp-info-c crit"><small><i class="fas fa-arrows-up-down"></i> Crítico mín/máx · ${dpE} DP</small><b>${lim(T_K_EXTREMO)}</b></div>
+        <div class="temp-info-c"><small><i class="fas ${vinc ? vinc.ic : 'fa-link-slash'}"></i> Vínculo</small><b title="${vinc ? _tEsc(vinc.longo) : ''}">${vinc ? _tEsc(vinc.longo) : '—'}</b></div>
+      </div></div>
     <div class="temp-tw"><table><thead><tr><th>Data</th><th>Responsável</th><th>${M} Mín</th><th>${M} Máx</th><th>${M} Atual</th><th>${T} Mín</th><th>${T} Máx</th><th>${T} Atual</th><th></th></tr></thead>
     <tbody>${linhas.join('') || '<tr><td colspan="9" class="miss">Sem dias neste período.</td></tr>'}</tbody></table></div>
     <div class="temp-chartw"><canvas id="temp-chart"></canvas></div>`;

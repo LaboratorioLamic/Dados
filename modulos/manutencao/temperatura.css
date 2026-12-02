@@ -61,9 +61,20 @@
 .temp-st.meio { background: var(--t-amb-bg); color: var(--t-amb); }
 .temp-tag { font-size: 10px; background: var(--bg); border: 1px solid var(--border); border-radius: 4px; padding: 0 5px; color: var(--text-secondary); margin-left: 6px; font-weight: 500; }
 .temp-tag.amb { color: var(--t-amb); }
-.temp-info { display: flex; gap: 22px; padding: 12px 14px; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
-.temp-info small { display: block; color: var(--text-muted); font-size: 11px; }
-.temp-info b { font-size: 14px; color: var(--text-primary); }
+.temp-info { display: flex; align-items: center; gap: 18px; padding: 14px 16px; border-bottom: 1px solid var(--border); flex-wrap: wrap; background: linear-gradient(90deg, rgba(6,182,212,.07), transparent 60%); }
+.temp-info-id { display: flex; align-items: center; gap: 12px; min-width: 180px; }
+.temp-info-ic { width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center; background: linear-gradient(135deg, #06b6d4, #0891b2); color: #fff; font-size: 18px; box-shadow: 0 4px 10px rgba(6,182,212,.3); flex-shrink: 0; }
+.temp-info-id b { display: block; font-size: 18px; font-weight: 700; color: var(--text-primary); line-height: 1.15; }
+.temp-info-id small { display: block; font-size: 12px; color: var(--text-secondary); }
+.temp-info-cards { display: flex; flex: 1; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
+.temp-info-c { padding: 7px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--bg-card); min-width: 130px; }
+.temp-info-c small { display: flex; align-items: center; gap: 5px; font-size: 10.5px; font-weight: 600; letter-spacing: .03em; text-transform: uppercase; color: var(--text-muted); white-space: nowrap; }
+.temp-info-c b { display: block; margin-top: 2px; font-size: 14px; font-weight: 700; color: var(--text-primary); font-variant-numeric: tabular-nums; max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.temp-info-c.ok { border-color: rgba(34,197,94,.35); background: rgba(34,197,94,.06); }
+.temp-info-c.ok small, .temp-info-c.ok b { color: #15803d; }
+.temp-info-c.crit { border-color: rgba(230,57,70,.3); background: rgba(230,57,70,.05); }
+.temp-info-c.crit small { color: #c1121f; }
+.temp-info-c.crit b { color: #9d0208; }
 .temp-chartw { padding: 12px 14px; height: 260px; border-top: 1px solid var(--border); }
 .temp-tw { max-height: 420px; overflow: auto; }
 #tab-temperatura table, .temp-modal table, #cpanel-temperatura table { width: 100%; border-collapse: collapse; font-size: 13px; }
