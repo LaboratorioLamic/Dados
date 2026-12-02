@@ -201,14 +201,26 @@ function _tOuvirLeituras() {
   const chave = uid ? `${uid}/${ym}` : '';
   if (tempState._ouvindo === chave) return;
   if (tempState.offLeituras) { tempState.offLeituras(); tempState.offLeituras = null; }
-  tempState._ouvindo = chave; tempState.leituras = {};
+  if (tempState.offLeiturasAnt) { tempState.offLeiturasAnt(); tempState.offLeiturasAnt = null; }
+  tempState._ouvindo = chave; tempState.leituras = {}; tempState.leiturasAnt = {};
   if (!uid) return;
-  tempState.offLeituras = dbListenT(`${TEMP_RAIZ}/leituras/${chave}`, v => { tempState.leituras = v || {}; if (_tAbaAtiva()) tempRender(); else _tAtualizarBadge(); });
+  const redesenhar = () => { if (_tAbaAtiva()) tempRender(); else _tAtualizarBadge(); };
+  tempState.offLeituras = dbListenT(`${TEMP_RAIZ}/leituras/${chave}`, v => { tempState.leituras = v || {}; redesenhar(); });
+  // mês anterior: só para o sino (pendências que sobraram do mês passado)
+  const [aa, ma] = _tMesAnt();
+  tempState.offLeiturasAnt = dbListenT(`${TEMP_RAIZ}/leituras/${uid}/${_tYm(aa, ma)}`, v => { tempState.leiturasAnt = v || {}; redesenhar(); });
+}
+function _tMesAnt() { return tempState.mes === 0 ? [tempState.ano - 1, 11] : [tempState.ano, tempState.mes - 1]; }
+// Sino/badge: pendências do mês selecionado + do mês anterior (mais recentes primeiro)
+function _tPendenciasSino(uid = tempState.unidadeId) {
+  const [aa, ma] = _tMesAnt();
+  const ant = TempCalc.pendencias({ equips: _tEquipsDaUnidade(uid), leituras: tempState.leiturasAnt || {}, feriados: tempState.feriados, ano: aa, mes: ma, agora: _tAgora() });
+  return [..._tPendencias(uid), ...ant];
 }
 
 function _tAtualizarBadge() {
   const el = document.getElementById('temp-nav-badge'); if (!el || !tempState.unidadeId) return;
-  const n = _tPendencias().filter(x => x.atrasado).length;
+  const n = _tPendenciasSino().filter(x => x.atrasado).length;
   el.textContent = n; el.style.display = n ? '' : 'none';
 }
 
@@ -231,7 +243,7 @@ function tempRender() {
   if (!daAba.find(e => e.id === tempState.equipSel)) tempState.equipSel = daAba[0]?.id || null;
   const pendUn = _tPendencias();                                   // unidade inteira (KPI)
   const atrUn = pendUn.filter(p => p.atrasado);
-  const pend = pendUn.filter(p => p.equip.id === tempState.equipSel);  // sino: só o mnemônico selecionado
+  const pend = _tPendenciasSino().filter(p => p.equip.id === tempState.equipSel);  // sino: só o mnemônico selecionado, mês atual + anterior
   const atr = pend.filter(p => p.atrasado);
   const eqSel = tempState.equipamentos[tempState.equipSel];
   const ag = _tAgora(), hoje = _tIso(ag.getFullYear(), ag.getMonth(), ag.getDate());
@@ -269,7 +281,7 @@ function tempRender() {
     <div class="temp-sp"></div>
     <div class="temp-chip temp-bell"><button class="temp-btn" onclick="tempTogglePop('temp-pop-notif',event)" title="Dias não preenchidos"><i class="fas fa-bell"></i></button>
       ${pend.length ? `<span class="temp-bdg ${atr.length ? '' : 'amb'}">${pend.length}</span>` : ''}
-      <div class="temp-pop temp-pop-dir" id="temp-pop-notif"><div class="temp-ph"><span>Dias não preenchidos${eqSel ? ' — ' + _tEsc(eqSel.codigo) : ''}</span><small>${TEMP_MESES[tempState.mes]}/${tempState.ano} · sem dom./feriados</small></div>
+      <div class="temp-pop temp-pop-dir" id="temp-pop-notif"><div class="temp-ph"><span>Dias não preenchidos${eqSel ? ' — ' + _tEsc(eqSel.codigo) : ''}</span><small>${TEMP_MESES[_tMesAnt()[1]]} e ${TEMP_MESES[tempState.mes]}/${tempState.ano} · sem dom./feriados</small></div>
         <div class="temp-notif-lista">${pend.map(p => `<div class="temp-ni" onclick="tempAbrirRegistro('${p.iso}','${p.faltam[0]}','${p.equip.id}')">
           <i class="fas ${p.atrasado ? 'fa-circle-exclamation temp-ic-red' : 'fa-clock temp-ic-amb'}"></i>
           <div><div class="temp-ni-t">${_tBR(p.iso).slice(0, 5)} — ${_tEsc(p.equip.codigo)}</div><div class="temp-ni-s">${p.atrasado ? 'Atrasado' : 'Hoje, no prazo'} · falta ${p.faltam.map(t => TEMP_TURNOS[t].toLowerCase()).join(' e ')}</div></div>
