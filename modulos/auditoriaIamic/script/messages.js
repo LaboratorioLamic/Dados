@@ -1115,9 +1115,12 @@ function _markRead(threadId) {
     const me = _me();
     const t = _threads[threadId];
     if (!me || !t) return;
-    const now = Date.now();
-    // Já marcado como lido neste instante? Evita reescrita/loop no listener.
-    if (((t.lidoPor && t.lidoPor[me.id]) || 0) >= (t.lastMsgAt || 0)) return;
+    // createdAt vem do relógio de quem enviou: com o relógio dele adiantado, Date.now() daqui ficaria
+    // abaixo da mensagem e ela nunca sairia de "não lida". O lido cobre sempre a mensagem mais nova.
+    const ultima = _msgsArr(t).reduce((mx, m) => Math.max(mx, m.createdAt || 0), t.lastMsgAt || 0);
+    const now = Math.max(Date.now(), ultima);
+    // Já marcado como lido? Evita reescrita/loop no listener.
+    if (((t.lidoPor && t.lidoPor[me.id]) || 0) >= ultima) return;
     // Atualiza local otimisticamente para o badge não piscar antes do próximo snapshot.
     if (!t.lidoPor) t.lidoPor = {};
     t.lidoPor[me.id] = now;
