@@ -221,7 +221,7 @@ function openDayDetails(dateStr) {
     appointmentDate.setHours(0, 0, 0, 0);
     const isPastDate = appointmentDate < today;
     
-    list.innerHTML = dayApps.length ? dayApps.map(app => {
+    const cards = dayApps.map(app => {
         
         let bgClass = 'bg-slate-50 border-slate-200';
         let textColor = 'text-slate-500';
@@ -336,7 +336,29 @@ function openDayDetails(dateStr) {
                 </div>
             </div>
         </div>`;
-    }).join('') : '<p class="text-center py-6 text-slate-400 font-bold uppercase text-[10px]">Sem marcações</p>';
+    }).map((html, i) => ({ hora: dayApps[i].horaInicio, html }));
+
+    // Horários desabilitados pelo setor entram na lista, na ordem do horário,
+    // com a justificativa registrada no bloqueio.
+    Object.entries(slotsBloqueados(dateStr, agenda)).forEach(([hora, info]) => {
+        const motivo = motivoBloqueio(info);
+        cards.push({ hora, html: `
+        <div class="border border-red-200 rounded-xl p-4 bg-red-50 relative overflow-hidden">
+            <div class="absolute left-0 top-0 bottom-0 w-1.5 bg-red-400"></div>
+            <div class="pl-2 flex items-start gap-3">
+                <i class="fas fa-hourglass-end text-red-500 mt-0.5"></i>
+                <div>
+                    <div class="font-black text-sm text-red-600 uppercase">${hora} | Horário indisponível</div>
+                    <div class="text-[10px] font-bold text-red-500 mt-0.5">${motivo ? `Justificativa: ${escapeHtmlBloqueio(motivo)}` : 'Desabilitado pelo setor responsável'}</div>
+                </div>
+            </div>
+        </div>` });
+    });
+    cards.sort((a, b) => a.hora.localeCompare(b.hora));
+
+    list.innerHTML = cards.length
+        ? cards.map(c => c.html).join('')
+        : '<p class="text-center py-6 text-slate-400 font-bold uppercase text-[10px]">Sem marcações</p>';
     
     document.getElementById('modal-day-details').classList.add('active');
     
@@ -475,14 +497,37 @@ function slotBloqueado(dateStr, horaInicio, agenda) {
     });
 }
 
+// Valor do bloqueio: `true` (bloqueios antigos, sem justificativa) ou
+// { motivo, por, em }.
+function motivoBloqueio(info) {
+    return info && typeof info === 'object' ? (info.motivo || '') : '';
+}
+
+function escapeHtmlBloqueio(txt) {
+    return String(txt).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+}
+
 function avisarSlotBloqueado() {
     showNotification(MSG_SLOT_BLOQUEADO, 'warning');
+}
+
+// Aviso imediato no formulário: ao escolher data/hora que cai em horário
+// desabilitado. Edição que mantém o horário original não avisa (igual à validação).
+function checarSlotBloqueadoForm() {
+    const data = document.getElementById('reg-data').value;
+    const hora = document.getElementById('reg-hora-inicio').value;
+    if (!data || !hora || !slotBloqueado(data, hora)) return;
+    const id = document.getElementById('reg-id').value;
+    const original = id ? appointments.find(a => a.id == id) : null;
+    if (original && original.data === data && original.horaInicio === hora) return;
+    avisarSlotBloqueado();
 }
 
 function openBlockedSlotsModal() {
     const dateStr = _dataDoDayDetails();
     document.getElementById('blocked-slots-date').innerText = dateStr.split('-').reverse().join('/');
     document.getElementById('blocked-slots-agenda').innerText = currentAgenda().nome;
+    document.getElementById('blocked-slots-motivo').value = '';
     renderBlockedSlotsList(dateStr);
     document.getElementById('modal-blocked-slots').classList.add('active');
 }
@@ -508,7 +553,8 @@ function renderBlockedSlotsList(dateStr) {
     lista.innerHTML = grade.map(hora => {
         const off = !!bloqueados[hora];
         const marcados = doDia.filter(a => a.horaInicio === hora).length;
-        const rotulo = off ? 'Indisponível' : marcados ? `${marcados} marcação(ões)` : 'Disponível';
+        const motivo = off ? motivoBloqueio(bloqueados[hora]) : '';
+        const rotulo = off ? (motivo ? `Indisponível · ${escapeHtmlBloqueio(motivo)}` : 'Indisponível') : marcados ? `${marcados} marcação(ões)` : 'Disponível';
         return `
         <div class="flex items-center justify-between gap-3 border rounded-xl px-4 py-3 ${off ? 'bg-red-50 border-red-200' : 'bg-white border-slate-200'}">
             <div class="flex flex-col">
@@ -542,14 +588,26 @@ function toggleBlockedSlot(hora) {
             showNotification('Não é possível desabilitar um horário com marcações. Cancele ou remarque antes.', 'warning');
             return;
         }
+        const campoMotivo = document.getElementById('blocked-slots-motivo');
+        const motivo = campoMotivo.value.trim();
+        if (!motivo) {
+            showNotification('Informe a justificativa antes de desabilitar o horário.', 'warning');
+            campoMotivo.focus();
+            return;
+        }
         if (!blockedSlots[agenda.id]) blockedSlots[agenda.id] = {};
         if (!blockedSlots[agenda.id][dateStr]) blockedSlots[agenda.id][dateStr] = {};
-        blockedSlots[agenda.id][dateStr][hora] = true;
+        blockedSlots[agenda.id][dateStr][hora] = {
+            motivo,
+            por: (typeof currentUser !== 'undefined' && currentUser && currentUser.fullName) || '',
+            em: new Date().toISOString()
+        };
     }
 
     saveBlockedSlotsToFirebase();
     renderBlockedSlotsList(dateStr);
     updateBlockedSlotsBadge(dateStr);
+    openDayDetails(dateStr);
     renderCalendar();
 }
 
@@ -576,7 +634,7 @@ function setupBlockedSlotsRealtimeListener() {
         blockedSlots = snapshot.val() || {};
         renderCalendar();
         if (document.getElementById('modal-day-details')?.classList.contains('active')) {
-            updateBlockedSlotsBadge(_dataDoDayDetails());
+            openDayDetails(_dataDoDayDetails());
             if (document.getElementById('modal-blocked-slots')?.classList.contains('active')) {
                 renderBlockedSlotsList(_dataDoDayDetails());
             }

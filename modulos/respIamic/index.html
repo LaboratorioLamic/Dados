@@ -1029,11 +1029,11 @@
                 
                 <div class="col-span-1 md:col-span-1">
                     <label class="block text-[10px] font-black text-slate-400 uppercase mb-2">Data *</label>
-                    <input type="date" id="reg-data" required onchange="atualizarReservaEtariaUI()" class="w-full border border-slate-200 rounded-xl py-2.5 px-3 shadow-sm focus:ring-2 focus:ring-blue-500">
+                    <input type="date" id="reg-data" required onchange="atualizarReservaEtariaUI(); checarSlotBloqueadoForm()" class="w-full border border-slate-200 rounded-xl py-2.5 px-3 shadow-sm focus:ring-2 focus:ring-blue-500">
                 </div>
                 <div class="col-span-1 md:col-span-1">
                     <label class="block text-[10px] font-black text-slate-400 uppercase mb-2">Hora Inicial *</label>
-                    <input type="time" id="reg-hora-inicio" required onchange="calculateTimes()" class="w-full border border-slate-200 rounded-xl py-2.5 px-3 shadow-sm focus:ring-2 focus:ring-blue-500">
+                    <input type="time" id="reg-hora-inicio" required onchange="calculateTimes(); checarSlotBloqueadoForm()" class="w-full border border-slate-200 rounded-xl py-2.5 px-3 shadow-sm focus:ring-2 focus:ring-blue-500">
                     <!-- Aviso da reserva etária da agenda (ver atualizarReservaEtariaUI() em utils.js) -->
                     <p id="aviso-reserva-etaria" class="hidden mt-1.5 text-[10px] font-bold text-amber-600 leading-snug"></p>
                 </div>
@@ -1532,6 +1532,8 @@
             </div>
             <div class="px-6 pt-4 shrink-0">
                 <p class="text-[10px] font-bold text-slate-500 uppercase tracking-wider leading-relaxed">Desligue um horário para impedir novas marcações nele apenas neste dia.</p>
+                <label for="blocked-slots-motivo" class="block mt-3 text-[10px] font-black text-slate-500 uppercase tracking-widest">Justificativa do bloqueio *</label>
+                <input type="text" id="blocked-slots-motivo" maxlength="200" placeholder="Ex.: Equipamento em manutenção" class="mt-1 w-full border border-slate-200 rounded-xl py-2.5 px-3 text-sm shadow-sm focus:ring-2 focus:ring-blue-500">
             </div>
             <div class="p-6 overflow-y-auto flex-1 min-h-0">
                 <div id="blocked-slots-list" class="flex flex-col gap-2"></div>
