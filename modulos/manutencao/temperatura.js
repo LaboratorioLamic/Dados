@@ -761,7 +761,12 @@ function tempValidar(inp) {
   const sw = det?.querySelector('.temp-oc-sw');
   tr.classList.toggle('fora', fora && !ab);
   tr.classList.toggle('crit', crit);
-  tr.classList.toggle('det-on', ab || tr.classList.contains('obs-on') || fora || crit);   // fora da faixa: só sugere observação (sem ocorrência)
+  // fora da faixa: só sugere observação (sem ocorrência). Aberto por valor
+  // digitado (fora/crítico) espera 1 s parado — "1" a caminho de "15" não abre.
+  clearTimeout(tr._detT);
+  if (ab || tr.classList.contains('obs-on')) tr.classList.add('det-on');
+  else if (fora || crit) { if (!tr.classList.contains('det-on')) tr._detT = setTimeout(() => tr.classList.add('det-on'), 1000); }
+  else tr.classList.remove('det-on');
   if (!ab && !fora && tr.classList.contains('ocf-on')) { tr.classList.remove('ocf-on'); const c = det?.querySelector('[data-f=oc]'); if (c) c.checked = false; }
   const ocf = tr.classList.contains('ocf-on');
   const limp = det?.querySelector('[data-f=abono]:checked')?.value === 'limpeza';   // limpeza: observação opcional
