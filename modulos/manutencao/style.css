@@ -831,6 +831,8 @@
   .avot-st-pendente  { background: rgba(113,128,150,.12); color: #718096; border-color: rgba(113,128,150,.25); }
   .avot-st-processo  { background: rgba(0,168,204,.12);   color: var(--cyan); border-color: rgba(0,168,204,.25); }
   .avot-st-revisao   { background: rgba(244,162,97,.12);  color: #b45309; border-color: rgba(244,162,97,.3); }
+  .avot-st-concluida { background: rgba(42,157,143,.12);  color: #1f7a6f; border-color: rgba(42,157,143,.3); }
+  .avot-st-cancelada { background: rgba(100,116,139,.12); color: #64748b; border-color: rgba(100,116,139,.3); }
 
   /* Prazo / responsável / falha tags */
   .avot-prazo, .avot-resp, .avot-falha-tag {

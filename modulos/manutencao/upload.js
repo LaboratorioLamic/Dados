@@ -2,7 +2,12 @@
 // upload.js — Sistema de Upload de Arquivos via Google Drive
 // ═══════════════════════════════════════════════════════════════
 
-const UPLOAD_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbycXyyM2EviqYrkBYhKn1dkDAYWfuvEikNCpyma8VkoEGyVF-vAJGhJmYNp_XtHLadq/exec';
+// Script antigo (só responde "Sucesso", sem link, e trava de forma intermitente;
+// a listagem de arquivos passa de 90 s): mantido só para excluir/renomear arquivos antigos.
+const UPLOAD_SCRIPT_URL_LEGADO = 'https://script.google.com/macros/s/AKfycbycXyyM2EviqYrkBYhKn1dkDAYWfuvEikNCpyma8VkoEGyVF-vAJGhJmYNp_XtHLadq/exec';
+// Script da Auditoria (mesmo projeto Firebase "applamic"): exige o ID token da sessão
+// e devolve { success, fileId, url } direto — sem precisar listar a pasta.
+const UPLOAD_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbxE5y_r77WyOBPVSOW-5pXUtAuMrLBc3mhsPlNbppOvcLVmYHYDUZsNMWB0VAzxU_wDFA/exec';
 
 const UPLOAD_ALLOWED_TYPES = ['application/pdf', 'image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/svg+xml'];
 const UPLOAD_ALLOWED_EXT   = ['.pdf', '.jpg', '.jpeg', '.png', '.gif', '.webp', '.svg'];
@@ -36,13 +41,38 @@ function _setSaveBtnBlocked(ctx, blocked) {
 }
 
 // ── Comunicação com o Google Apps Script ─────────────────────
+// Sem limite de tempo o botão ficava "Enviando..." para sempre quando o
+// Apps Script não respondia: aborta e devolve erro claro.
+const UPLOAD_TIMEOUT_MS = 120000;
 async function _driveRequest(payload) {
-  const resp = await fetch(UPLOAD_SCRIPT_URL, {
-    method: 'POST',
-    body:   JSON.stringify(payload)
-  });
-  const text = await resp.text();
-  try { return JSON.parse(text); } catch { return text; }
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), UPLOAD_TIMEOUT_MS);
+  try {
+    const fu = typeof firebase !== 'undefined' && firebase.auth ? firebase.auth().currentUser : null;
+    const idToken = fu ? await fu.getIdToken() : null;
+    if (!idToken) throw new Error('sessão ausente. Recarregue a página e entre novamente.');
+    const resp = await fetch(UPLOAD_SCRIPT_URL, {
+      method: 'POST',
+      body:   JSON.stringify({ ...payload, idToken }),
+      signal: ctrl.signal
+    });
+    if (!resp.ok) throw new Error(`servidor respondeu ${resp.status}`);
+    const text = await resp.text();
+    let r;
+    try { r = JSON.parse(text); } catch {
+      // Apps Script às vezes embrulha o JSON em HTML
+      const i = text.indexOf('{'), f = text.lastIndexOf('}');
+      try { r = (i !== -1 && f > i) ? JSON.parse(text.slice(i, f + 1)) : text; } catch { r = text; }
+    }
+    if (r && typeof r === 'object' && (r.success === false || r.error)) throw new Error(r.error || 'o servidor recusou o pedido.');
+    return r;
+  } catch (err) {
+    if (err.name === 'AbortError') throw new Error('tempo esgotado (2 min). Verifique a conexão ou tente um arquivo menor.');
+    if (err instanceof TypeError) throw new Error('falha de rede ao falar com o Google Drive.');
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 async function driveUpload(filename, dataUrl) {
@@ -92,6 +122,11 @@ function _setUploadFile(ctx, file) {
 }
 
 function _validateUploadFile(file) {
+  // Apps Script recebe o arquivo em base64 (+33%): acima disso trava ou falha
+  if (file.size > 20 * 1024 * 1024) {
+    if (typeof showToast === 'function') showToast(`Arquivo muito grande (${(file.size / 1048576).toFixed(1)} MB). Máximo: 20 MB.`, 'error');
+    return false;
+  }
   const okType = UPLOAD_ALLOWED_TYPES.includes(file.type);
   const okExt  = UPLOAD_ALLOWED_EXT.some(ext => file.name.toLowerCase().endsWith(ext));
   if (!okType && !okExt) {
@@ -193,7 +228,8 @@ async function doUploadAnexo(ctx, onSuccess, getPrefixo) {
 
 async function _findUploadedFile(filename) {
   try {
-    const list = await fetch(UPLOAD_SCRIPT_URL + '?action=list').then(r => r.json());
+    const ctrl = new AbortController(); const t = setTimeout(() => ctrl.abort(), 20000);
+    const list = await fetch(UPLOAD_SCRIPT_URL_LEGADO + '?action=list', { signal: ctrl.signal }).then(r => r.json()).finally(() => clearTimeout(t));
     return Array.isArray(list) ? list.find(f => f.name === filename) || null : null;
   } catch {
     return null;

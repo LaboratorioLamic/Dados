@@ -275,6 +275,206 @@ function _otReavaliarPausaAtivos(otId) {
   });
 }
 
+// ── LIBERAÇÃO DO EQUIPAMENTO PARADO ───────────────────────────
+// Regra: se uma ocorrência vinculada registra o ativo como parado, a liberação é feita
+// só na ocorrência (e copiada para a OT). Sem ocorrência controlando a parada, a OT libera.
+let _otLibId = null;
+let _otLibAnexos = [];
+
+// Ocorrências vinculadas (não canceladas) que marcam algum ativo desta OT como parado
+function _otOcsControlamParada(o) {
+  if (!o || typeof ocState === 'undefined') return [];
+  const ids = otAtivoIds(o);
+  return otOcorrenciaIds(o).map(id => ocState.ocorrencias[id])
+    .filter(oc => oc && oc.status !== 'cancelada' && (oc.ativos || []).some(a => a.parado && ids.includes(a.ativoId)));
+}
+
+// Ativos que continuam em pausa por causa desta OT
+function _otAtivosPausados(o) {
+  if (!o || typeof state === 'undefined') return [];
+  return state.ativos.filter(a => a?.statusUso === 'em_pausa' && (a.pausaOTs || []).includes(o.id));
+}
+
+// A OT tem equipamento parado e cabe a ela (não a uma ocorrência) registrar a liberação
+function _otPodeLiberar(o) {
+  return !!o && !o.liberacao?.dataHora && o.status !== 'cancelada'
+    && _otAtivosPausados(o).length > 0 && _otOcsControlamParada(o).length === 0;
+}
+
+function _otAnexoChips(anexos) {
+  return (anexos || []).length ? `<div class="ot-pub-anexos" style="margin-top:8px;">${anexos.map(a => `<a class="ot-pub-anexo-chip" href="${_escHtml(a.url || '#')}" target="_blank" rel="noopener">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48"/></svg>
+    ${_escHtml(a.titulo || 'Anexo')}</a>`).join('')}</div>` : '';
+}
+
+function _otFmtDH(v) {
+  if (!v) return '—';
+  const [d, h] = String(v).split('T');
+  return `${_fmtDate(d)}${h ? ' ' + h.slice(0, 5) : ''}`;
+}
+
+// Bloco "parada / liberação" da aba Informações
+function _otParadaHTML(o) {
+  const alerta = `<div class="ot-parada-alert" style="margin-bottom:10px;">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:15px;height:15px;flex-shrink:0;"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
+  <div>
+    <div style="font-weight:600;font-size:13px;">Falha gerou parada do equipamento</div>
+    ${o.dataParada ? `<div style="font-size:12px;margin-top:2px;opacity:0.85;">Equipamento parado em: <strong>${_fmtDate(o.dataParada)}</strong></div>` : ''}
+  </div>
+</div>`;
+  const lib = o.liberacao;
+  if (lib?.dataHora) {
+    const retorno = (lib.desfecho || 'retorno') === 'retorno';
+    const cor = retorno ? 'var(--green)' : 'var(--text-muted)';
+    return `${alerta}<div class="detail-note" style="margin-bottom:16px;border-left-color:${cor};">
+  <div class="detail-label" style="margin-bottom:6px;color:${cor};">${retorno ? 'Equipamento liberado para uso' : 'Equipamento retirado de uso'}</div>
+  <div style="font-size:13px;line-height:1.6;color:var(--text-primary);">
+    <div><b>${retorno ? 'Retorno' : 'Data'}:</b> ${_otFmtDH(lib.dataHora)}${lib.criterio ? ` · <b>Critério:</b> ${_escHtml(lib.criterio)}` : ''}${lib.motivo ? ` · <b>Motivo:</b> ${_escHtml(lib.motivo)}` : ''}</div>
+    ${lib.descricao ? `<div style="white-space:pre-wrap;">${_escHtml(lib.descricao)}</div>` : ''}
+    <div style="font-size:12px;color:var(--text-muted);margin-top:4px;">Registrado por ${_escHtml(lib.porNome || '—')}${lib.ocNumero ? ` na ocorrência <span class="ot-view-link" style="display:inline;" onclick="ocAbrirDeOT('${lib.ocId}')">${_escHtml(lib.ocNumero)}</span>` : ''}</div>
+  </div>
+  ${_otAnexoChips(lib.anexos)}
+</div>`;
+  }
+  const ocs = _otOcsControlamParada(o);
+  if (ocs.length) {
+    return `${alerta}<div class="detail-note" style="margin-bottom:16px;">
+  <div class="detail-label" style="margin-bottom:6px;">Liberação do equipamento</div>
+  <div style="font-size:13px;color:var(--text-primary);line-height:1.6;">A parada é controlada pela ocorrência ${ocs.map(oc => `<span class="ot-view-link" style="display:inline;" onclick="ocAbrirDeOT('${oc.id}')">${_escHtml(oc.numero)}</span>`).join(', ')}.
+  A liberação deve ser registrada lá (aba Eficácia &amp; Liberação) e aparecerá aqui com as evidências.</div>
+</div>`;
+  }
+  const pausados = _otAtivosPausados(o);
+  if (!pausados.length) return `${alerta}<div style="font-size:12px;color:var(--text-muted);margin:-4px 0 16px;">O equipamento não está mais em pausa por esta OT.</div>`;
+  const pode = _otPodeLiberar(o) && (typeof authHasPermission !== 'function' || authHasPermission('ot.alterarStatus'));
+  return `${alerta}<div class="detail-note" style="margin-bottom:16px;display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+  <div style="flex:1;min-width:200px;font-size:13px;color:var(--text-primary);line-height:1.5;">
+    <b>Em pausa:</b> ${pausados.map(a => _escHtml(a.nome)).join(', ')}.<br>
+    <span style="font-size:12px;color:var(--text-muted);">Após o reparo e a verificação, registre a liberação com a evidência. Obrigatório para concluir a OT.</span>
+  </div>
+  ${pode ? `<button class="btn btn-primary" style="background:var(--green);" onclick="otAbrirLiberacao('${o.id}')">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="width:14px;height:14px;"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 019.9-1"/></svg>
+    Liberar equipamento</button>` : ''}
+</div>`;
+}
+
+// Ocorrências vinculadas: bloco próprio, em destaque, no topo da aba Informações
+function _otOcorrenciasHTML(o) {
+  const ids = otOcorrenciaIds(o);
+  if (!ids.length || typeof ocState === 'undefined') return '';
+  const ST = typeof OC_STATUS !== 'undefined' ? OC_STATUS : {};
+  const cards = ids.map(id => {
+    const oc = ocState.ocorrencias[id];
+    if (!oc) return `<div style="font-size:13px;color:var(--text-muted);">Ocorrência excluída</div>`;
+    const st = ST[oc.status];
+    return `<div onclick="ocAbrirDeOT('${id}')" title="Abrir ocorrência" style="display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:10px;background:var(--bg-card, #fff);border:1px solid rgba(230,57,70,0.25);cursor:pointer;">
+      <div style="flex:1;min-width:0;">
+        <div style="font-family:'DM Mono',monospace;font-size:12px;font-weight:700;color:var(--red);">${_escHtml(oc.numero)}</div>
+        <div style="font-size:14px;font-weight:600;color:var(--text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${_escHtml(oc.titulo || '')}</div>
+      </div>
+      ${st ? `<span class="oc-badge ${st.cls}">${_escHtml(st.label)}</span>` : ''}
+      <span style="font-size:12px;font-weight:600;color:var(--red);white-space:nowrap;">Abrir ›</span>
+    </div>`;
+  }).join('');
+  return `<div style="margin-bottom:16px;padding:12px 14px;border-radius:12px;background:rgba(230,57,70,0.06);border:1px solid rgba(230,57,70,0.3);border-left:4px solid var(--red);">
+  <div class="detail-label" style="margin-bottom:8px;color:var(--red);">${ids.length > 1 ? `Ocorrências vinculadas (${ids.length})` : 'Ocorrência vinculada'}</div>
+  <div style="display:flex;flex-direction:column;gap:8px;">${cards}</div>
+</div>`;
+}
+
+function _otCriteriosLiberacao() {
+  const cat = typeof ocState !== 'undefined' ? ocState.catalogos?.criteriosLiberacao : null;
+  return Array.isArray(cat) && cat.length ? cat
+    : ['Teste funcional aprovado', 'Controle de qualidade aprovado', 'Calibração / verificação aprovada', 'Laudo técnico do fornecedor'];
+}
+
+function otAbrirLiberacao(otId) {
+  const o = otState.ordens.find(x => x.id === otId);
+  if (!o) return;
+  if (_otOcsControlamParada(o).length) { showToast('Este equipamento é liberado pela ocorrência vinculada.', 'error'); return; }
+  if (!_otPodeLiberar(o)) { showToast('Não há equipamento em pausa por esta OT.', 'error'); return; }
+  _otLibId = otId;
+  _otLibAnexos = [];
+  const agora = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  const dt = document.getElementById('ot-lib-data');
+  if (dt) { dt.value = ''; dt.max = agora; }
+  const sel = document.getElementById('ot-lib-criterio');
+  if (sel) sel.innerHTML = '<option value="">Selecione...</option>' + _otCriteriosLiberacao().map(c => `<option>${_escHtml(c)}</option>`).join('');
+  const desc = document.getElementById('ot-lib-desc');
+  if (desc) desc.value = '';
+  const sub = document.getElementById('ot-lib-subtitulo');
+  if (sub) sub.textContent = `${o.numero} · ${_otAtivosPausados(o).map(a => a.nome).join(', ')}`;
+  if (typeof resetUploadZone === 'function') resetUploadZone('ot-lib');
+  _otRenderLibAnexos();
+  otOpenModal('modal-ot-lib');
+}
+
+function otAddLibAnexo(anexo) { _otLibAnexos.push(anexo); _otRenderLibAnexos(); }
+function otRemoveLibAnexo(i) { _otLibAnexos.splice(i, 1); _otRenderLibAnexos(); }
+function _otRenderLibAnexos() {
+  const list = document.getElementById('ot-lib-anexo-list');
+  if (!list) return;
+  list.innerHTML = _otLibAnexos.map((a, i) => `<div class="anexo-item">
+      <a href="${_escHtml(a.url || '#')}" target="_blank" rel="noopener" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${_escHtml(a.titulo || 'Anexo')}</a>
+      <button class="anexo-del" title="Remover" onclick="otRemoveLibAnexo(${i})">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button></div>`).join('');
+}
+
+async function otConfirmarLiberacao() {
+  const o = otState.ordens.find(x => x.id === _otLibId);
+  if (!o) return;
+  if (typeof _uploadsInProgress !== 'undefined' && _uploadsInProgress['ot-lib']) { showToast('Aguarde o envio do arquivo terminar.', 'error'); return; }
+  if (typeof _uploadQueues !== 'undefined' && _uploadQueues['ot-lib']?.file) { showToast('Envie o arquivo selecionado antes de confirmar.', 'error'); return; }
+  if (_otOcsControlamParada(o).length) { showToast('Este equipamento é liberado pela ocorrência vinculada.', 'error'); return; }
+  if (!_otPodeLiberar(o)) { showToast('Não há equipamento em pausa por esta OT.', 'error'); return; }
+  const dataHora  = document.getElementById('ot-lib-data')?.value || '';
+  const criterio  = document.getElementById('ot-lib-criterio')?.value || '';
+  const descricao = (document.getElementById('ot-lib-desc')?.value || '').trim();
+  const agora = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  if (!dataHora) { showToast('Informe a data/hora do retorno ao uso.', 'error'); return; }
+  if (dataHora > agora) { showToast('A data/hora não pode estar no futuro.', 'error'); return; }
+  if (o.dataParada && dataHora.slice(0, 10) < o.dataParada) { showToast(`A data é anterior à parada (${_fmtDate(o.dataParada)}).`, 'error'); return; }
+  if (!criterio)  { showToast('Selecione o critério de liberação.', 'error'); return; }
+  if (!descricao) { showToast('Descreva a verificação realizada.', 'error'); return; }
+  if (!_otLibAnexos.length) { showToast('Anexe a evidência da liberação (teste, CQ, laudo...).', 'error'); return; }
+
+  const sess = typeof currentSession !== 'undefined' ? currentSession : null;
+  const porId = sess?.userId || null, porNome = sess?.nomeCompleto || sess?.username || '';
+  const em = new Date().toISOString();
+  const anexos = _otLibAnexos.slice();
+  const nomes = _otAtivosPausados(o).map(a => a.nome);
+  o.liberacao = { desfecho: 'retorno', dataHora, criterio, descricao, anexos, porId, porNome, em, origem: 'ot' };
+  o.atualizadoEm = em;
+  otState.publicacoes.push({
+    id: _otUid(), otId: o.id, tipo: 'atualizacao',
+    texto: `Equipamento liberado para uso (${nomes.join(', ')}) em ${_otFmtDH(dataHora)}. Critério: ${criterio}. ${descricao}`,
+    autorId: porId, autorNome: porNome, data: em, anexos: anexos.slice(),
+  });
+  if (!await otSave()) return;
+
+  // Tira a pausa desta OT dos ativos; voltam ao uso se não houver outra causa pendente
+  if (typeof state !== 'undefined') {
+    let mudou = false;
+    state.ativos.forEach((a, i) => {
+      if (!(a?.pausaOTs || []).includes(o.id)) return;
+      const hist = Array.isArray(a._historico) ? a._historico : [];
+      state.ativos[i] = { ...a, pausaOTs: a.pausaOTs.filter(x => x !== o.id),
+        _historico: [{ ts: em, userId: porId, userName: porNome, isNew: false, diffs: [
+          { campo: 'Liberação', antes: '—', depois: `${o.numero}: ${criterio} (${_otFmtDH(dataHora)})` },
+        ] }, ...hist] };
+      mudou = true;
+      if (typeof _ativoAvaliarRetornoUso === 'function') _ativoAvaliarRetornoUso(i);
+    });
+    if (mudou && typeof saveState === 'function') saveState();
+  }
+  otCloseModal('modal-ot-lib');
+  const atual = otState.ordens.find(x => x.id === o.id);
+  if (atual && _otViewId === o.id) _otRenderView(atual);
+  _otRenderKanban();
+  showToast('Liberação registrada.', 'success');
+}
+
 // ── NÚMERO SEQUENCIAL ─────────────────────────────────────────
 function _otNextNum() {
   const year = new Date().getFullYear();
@@ -1155,6 +1355,11 @@ function _otTryTransition(otId, targetStatus) {
     if (pubs.length === 0) {
       showToast('Adicione ao menos uma publicação de evidência antes de concluir.', 'error'); return;
     }
+    // Equipamento parado só pela OT: a conclusão exige a liberação formal (não volta ao uso sem verificação)
+    if (_otPodeLiberar(o)) {
+      showToast('Registre a liberação do equipamento antes de concluir a OT.', 'error');
+      otOpenView(otId); return;
+    }
   }
   if (targetStatus === 'cancelada') {
     _otOpenCancelModal(otId); return;
@@ -1189,6 +1394,7 @@ function _otSetStatus(otId, newStatus, pubTipo, texto) {
   otState.ordens[idx].status      = newStatus;
   otState.ordens[idx].atualizadoEm = new Date().toISOString();
   if (newStatus === 'concluida') otState.ordens[idx].dataConclusao = new Date().toISOString().split('T')[0];
+  else otState.ordens[idx].dataConclusao = '';   // reaberta: a conclusão anterior deixa de valer
   if (old === 'cancelada' && newStatus !== 'cancelada') otState.ordens[idx].motivoCancelamento = '';
 
   const sess = typeof currentSession !== 'undefined' ? currentSession : null;
@@ -1978,7 +2184,8 @@ async function otSaveForm() {
   try { if (!await otSave()) return; } finally { _otSalvando = false; }
 
   // Se causou parada, aplica status em_pausa em todos os ativos da OT
-  if (causouParada && _ativoIdsForm.length && typeof state !== 'undefined') {
+  // (não reaplica numa OT cujo equipamento já foi liberado: editar a OT não pode parar o ativo de novo)
+  if (causouParada && _ativoIdsForm.length && typeof state !== 'undefined' && !otState.ordens.find(x => x.id === otId)?.liberacao?.dataHora) {
     _ativoIdsForm.forEach(aid => {
       const ativo = state.ativos[_ativoIdxById(aid)];
       if (!ativo) return;
@@ -2005,6 +2212,11 @@ function otOpenView(id) {
   const o = otState.ordens.find(x => x.id === id);
   if (!o) return;
   _otRenderView(o);
+  // Liberação já feita na ocorrência e ainda não refletida na OT (registros anteriores)
+  if (typeof ocSincronizarLiberacaoOT === 'function') ocSincronizarLiberacaoOT(o).then(mudou => {
+    const atual = otState.ordens.find(x => x.id === id);
+    if (mudou && atual && _otViewId === id) _otRenderView(atual);
+  });
   const canDelOT  = typeof authHasPermission !== 'function' || authHasPermission('ot.excluirOT');
   const canEditOT = typeof authHasPermission !== 'function' || authHasPermission('ot.editarOT');
   const btnDel  = document.getElementById('btn-ot-delete');
@@ -2087,6 +2299,7 @@ function _otRenderView(o) {
 </div>
 
 <div class="ot-modal-tab-panel active" data-tab="ordem">
+${_otOcorrenciasHTML(o)}
 <div class="detail-grid" style="margin-bottom:16px;">
   <div class="detail-card">
     <div class="detail-label">Solicitante</div>
@@ -2096,13 +2309,6 @@ function _otRenderView(o) {
     <div class="detail-label">Responsável Técnico</div>
     <div class="detail-value">${_escHtml(o.responsavelNome || '—')}</div>
   </div>
-  ${otOcorrenciaIds(o).length && typeof ocState !== 'undefined' ? `<div class="detail-card">
-    <div class="detail-label">${otOcorrenciaIds(o).length > 1 ? `Ocorrências Vinculadas (${otOcorrenciaIds(o).length})` : 'Ocorrência Vinculada'}</div>
-    <div class="detail-value">${otOcorrenciaIds(o).map(id => {
-      const oc = ocState.ocorrencias[id];
-      return oc ? `<div class="ot-view-link" onclick="ocAbrirDeOT('${id}')" title="Abrir ocorrência">${_escHtml(oc.numero)} <span style="font-size:12px;color:var(--text-muted)">${_escHtml(oc.titulo)}</span></div>` : '<div style="color:var(--text-muted)">Ocorrência excluída</div>';
-    }).join('')}</div>
-  </div>` : ''}
   ${ativosOT.length ? `<div class="detail-card">
     <div class="detail-label">${ativosOT.length > 1 ? `Ativos Vinculados (${ativosOT.length})` : 'Ativo Vinculado'}</div>
     <div class="detail-value">${ativosOT.map(a => `<div>${_escHtml(a.nome)}${a.codigo ? ' <span style="font-size:12px;font-family:DM Mono,monospace;color:var(--text-muted)">' + _escHtml(a.codigo) + '</span>' : ''}</div>`).join('')}</div>
@@ -2132,12 +2338,22 @@ ${o.descricao ? `<div class="detail-note" style="margin-bottom:16px;">
   <div class="detail-label" style="margin-bottom:6px;">Descrição</div>
   <div style="font-size:13px;color:var(--text-primary);line-height:1.6;">${_escHtml(o.descricao)}</div>
 </div>` : ''}
-${o.anexos?.length ? `<div class="detail-note" style="margin-bottom:16px;">
-  <div class="detail-label" style="margin-bottom:6px;">Anexos (${o.anexos.length})</div>
-  <div class="ot-pub-anexos">${o.anexos.map(a => `<a class="ot-pub-anexo-chip" href="${a.url}" target="_blank" rel="noopener">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48"/></svg>
-    ${_escHtml(a.titulo)}</a>`).join('')}</div>
-</div>` : ''}
+${(() => {
+  // Anexos da OT + anexos de todas as publicações (comentários, evidências, atualizações)
+  const pubsAnx = pubs.filter(p => (p.anexos || []).length);
+  const total = (o.anexos || []).length + pubsAnx.reduce((n, p) => n + p.anexos.length, 0);
+  if (!total) return '';
+  const clip = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48"/></svg>`;
+  const TIPO = { comentario: 'Comentário', evidencia: 'Evidência', atualizacao: 'Atualização', conclusao: 'Conclusão', transferencia: 'Transferência', cancelamento: 'Cancelamento', devolucao: 'Devolução' };
+  return `<div class="detail-note" style="margin-bottom:16px;">
+  <div class="detail-label" style="margin-bottom:6px;">Anexos (${total})</div>
+  ${(o.anexos || []).length ? `<div class="ot-pub-anexos">${o.anexos.map((a, i) => `<a class="ot-pub-anexo-chip" href="${a.url}" target="_blank" rel="noopener" onclick="return otAbrirAnexo(event, '${o.id}', ${i})">${clip}${_escHtml(a.titulo)}</a>`).join('')}</div>` : ''}
+  ${pubsAnx.map(p => `<div style="margin-top:8px;">
+    <div style="font-size:11px;color:var(--text-muted);margin-bottom:4px;">${_escHtml(TIPO[p.tipo] || 'Publicação')} · ${_escHtml(p.autorNome || '—')} · ${_fmtDate(String(p.data || '').slice(0, 10))}</div>
+    <div class="ot-pub-anexos">${p.anexos.map(a => `<a class="ot-pub-anexo-chip" href="${_escHtml(a.url || '#')}" target="_blank" rel="noopener">${clip}${_escHtml(a.titulo || 'Anexo')}</a>`).join('')}</div>
+  </div>`).join('')}
+</div>`;
+})()}
 ${o.ativoFalhou && o.tipo === 'corretiva' ? `
 <div class="form-section-title" style="margin-bottom:12px;">
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
@@ -2149,13 +2365,8 @@ ${o.ativoFalhou && o.tipo === 'corretiva' ? `
   <div class="detail-card"><div class="detail-label">Método de Detecção</div><div class="detail-value">${_escHtml(o.metodoDetec || '—')}</div></div>
   <div class="detail-card"><div class="detail-label">Tipo de Dano</div><div class="detail-value">${_escHtml(o.tipoDano || '—')}</div></div>
 </div>
-${o.causouParada ? `<div class="ot-parada-alert" style="margin-bottom:16px;">
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:15px;height:15px;flex-shrink:0;"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
-  <div>
-    <div style="font-weight:600;font-size:13px;">Falha gerou parada do equipamento</div>
-    ${o.dataParada ? `<div style="font-size:12px;margin-top:2px;opacity:0.85;">Equipamento parado em: <strong>${_fmtDate(o.dataParada)}</strong></div>` : ''}
-  </div>
-</div>` : ''}` : ''}
+${o.causouParada ? _otParadaHTML(o) : ''}` : ''}
+${!(o.ativoFalhou && o.tipo === 'corretiva' && o.causouParada) && _otAtivosPausados(o).length ? _otParadaHTML(o) : ''}
 ${o.terceirizado ? `
 <div class="form-section-title" style="margin-bottom:12px;">
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="7" r="4"/><path d="M3 21v-2a7 7 0 0114 0v2"/></svg>
@@ -2935,7 +3146,7 @@ function _otRenderFormAnexos() {
   if (!list) return;
   list.innerHTML = _otFormAnexos.length ? _otFormAnexos.map((a, i) => `
     <div class="anexo-item">
-      <a href="${a.url}" target="_blank" rel="noopener" style="color:var(--cyan);display:flex;align-items:center;gap:5px;text-decoration:none;font-size:12.5px;font-weight:500;flex:1;min-width:0;">
+      <a href="${a.url}" target="_blank" rel="noopener" onclick="return otAbrirAnexo(event, null, ${i})" style="color:var(--cyan);display:flex;align-items:center;gap:5px;text-decoration:none;font-size:12.5px;font-weight:500;flex:1;min-width:0;">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:14px;height:14px;flex-shrink:0;"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
         <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${_escHtml(a.titulo)}</span>
       </a>
@@ -2943,6 +3154,26 @@ function _otRenderFormAnexos() {
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" style="width:11px;height:11px;"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
       </button>
     </div>`).join('') : '<div style="font-size:12.5px;color:var(--text-muted);margin-top:6px;">Nenhum anexo.</div>';
+}
+// Abre imagens e PDFs no visualizador da página (visualizador.js), com
+// anterior/próxima entre os anexos da OT. otId null = lista do formulário.
+function _otDriveId(a) {
+  if (a.fileId) return a.fileId;
+  const m = String(a.url || '').match(/\/d\/([\w-]{10,})|[?&]id=([\w-]{10,})/);
+  return m ? (m[1] || m[2]) : '';
+}
+function otAbrirAnexo(ev, otId, idx) {
+  if (typeof window.lamicVisualizador !== 'function') return true;   // segue o link
+  const lista = otId ? (otState.ordens.find(x => x.id === otId)?.anexos || []) : _otFormAnexos;
+  const itens = lista.map(a => {
+    const ext = (a.ext || (String(a.titulo || '').match(/\.(\w+)$/) || [])[1] || '').toLowerCase();
+    return { id: _otDriveId(a), nome: a.titulo, tipo: ext === 'pdf' ? 'pdf' : 'img' };
+  });
+  if (!itens[idx]?.id) return true;
+  ev?.preventDefault();
+  const comId = itens.filter(x => x.id);
+  window.lamicVisualizador(comId, comId.indexOf(itens[idx]));
+  return false;
 }
 function otAddFormAnexo(anexo) { _otFormAnexos.push(anexo); _otRenderFormAnexos(); }
 function otRemoveFormAnexo(i) { _otFormAnexos.splice(i, 1); _otRenderFormAnexos(); }
@@ -2996,7 +3227,7 @@ function _otInjectModals() {
   document.body.appendChild(div);
   // Bind upload zone após injeção
   setTimeout(() => {
-    if (typeof initUploadZone === 'function') { initUploadZone('ot-pub'); initUploadZone('ot-form'); }
+    if (typeof initUploadZone === 'function') { initUploadZone('ot-pub'); initUploadZone('ot-form'); initUploadZone('ot-lib'); }
   }, 100);
 }
 
@@ -3345,6 +3576,59 @@ function _otModalsHTML() {
       <button class="btn btn-primary" id="btn-ot-confirmar-pub" onclick="otConfirmPub()" style="background:var(--green);">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="width:14px;height:14px;"><polyline points="20 6 9 17 4 12"/></svg>
         Confirmar Publicação
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- ══ MODAL LIBERAÇÃO DO EQUIPAMENTO ══ -->
+<div class="modal-overlay modal-ot-pub" id="modal-ot-lib">
+  <div class="modal">
+    <div class="modal-header">
+      <div class="modal-header-left">
+        <div class="modal-header-icon" style="color:var(--green);">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 019.9-1"/></svg>
+        </div>
+        <div><div class="modal-title">Liberar equipamento para uso</div>
+          <div class="modal-subtitle" id="ot-lib-subtitulo">Registro formal do retorno ao uso</div></div>
+      </div>
+      <button class="modal-close" onclick="otCloseModal('modal-ot-lib')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+    <div class="modal-body">
+      <div class="form-row">
+        <div class="form-field"><label class="field-label">Data/hora do retorno <span class="required">*</span></label>
+          <input type="datetime-local" id="ot-lib-data" class="field-input"></div>
+        <div class="form-field"><label class="field-label">Critério de liberação <span class="required">*</span></label>
+          <select id="ot-lib-criterio" class="field-select"></select></div>
+      </div>
+      <div class="form-field"><label class="field-label">Verificação realizada <span class="required">*</span></label>
+        <textarea id="ot-lib-desc" class="field-textarea" style="min-height:80px;" placeholder="Testes realizados, resultados obtidos, quem verificou..."></textarea></div>
+      <div class="form-section-title" style="margin-bottom:10px;">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48"/></svg>
+        Evidência da liberação <span class="required">*</span>
+      </div>
+      <div style="display:flex;gap:8px;margin-bottom:8px;align-items:center;">
+        <input type="text" id="ot-lib-upload-title" class="field-input" placeholder="Nome do arquivo (ex.: teste funcional, CQ, laudo)" style="flex:1;">
+        <button id="ot-lib-upload-btn" class="btn btn-primary" onclick="doUploadAnexo('ot-lib', a => otAddLibAnexo(a), () => _otGetUploadPrefixo())" style="flex-shrink:0;">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" style="width:14px;height:14px;"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+          Enviar
+        </button>
+      </div>
+      <div id="ot-lib-upload-zone" class="upload-drop-zone" title="Clique ou arraste um arquivo PDF ou imagem">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="width:28px;height:28px;opacity:.45;"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+        <div class="upload-drop-text"><strong>Clique ou arraste o arquivo</strong><br><span>PDF ou imagem</span></div>
+        <input type="file" id="ot-lib-file-input" accept=".pdf,.jpg,.jpeg,.png,.gif,.webp,.svg" style="display:none;">
+      </div>
+      <div id="ot-lib-file-preview" style="display:none;margin-top:6px;"></div>
+      <div id="ot-lib-anexo-list" style="margin-top:8px;"></div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-outline" onclick="otCloseModal('modal-ot-lib')">Cancelar</button>
+      <button class="btn btn-primary" onclick="otConfirmarLiberacao()" style="background:var(--green);">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="width:14px;height:14px;"><polyline points="20 6 9 17 4 12"/></svg>
+        Liberar para uso
       </button>
     </div>
   </div>

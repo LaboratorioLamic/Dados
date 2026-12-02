@@ -445,6 +445,9 @@ function _ocPendencias(oc) {
     p.push({ tab: 'eficacia', texto: n > 1 ? `Registrar o retorno ou a retirada de uso de ${n} ativos parados` : 'Registrar o retorno ou a retirada de uso do ativo parado' });
   }
   if (!_ocNotificacaoOk(oc))                 p.push({ tab: 'notificacao', texto: oc.notificacao.requer === true ? 'Registrar protocolo da notificação' : 'Avaliar a necessidade de notificação' });
+  // Toda OT vinculada precisa estar finalizada (concluída; cancelada não bloqueia)
+  const otsAbertas = _ocOTsVinculadas(oc).filter(o => !['concluida', 'cancelada'].includes(o.status));
+  if (otsAbertas.length) p.push({ tab: 'registro', texto: `Concluir ${otsAbertas.length > 1 ? 'as OTs vinculadas' : 'a OT vinculada'}: ${otsAbertas.map(o => o.numero).join(', ')}` });
   return p;
 }
 
@@ -2076,8 +2079,67 @@ async function ocLiberarAtivos() {
   const msg = retorno ? (alvos.length > 1 ? `${alvos.length} ativos liberados.` : 'Liberação registrada.')
                       : (alvos.length > 1 ? `${alvos.length} ativos retirados de uso.` : 'Retirada de uso registrada.');
   await _ocCommit(oc, msg, { tab: 'eficacia' });
+  await _ocPropagarLiberacaoOTs(oc);
   if (retorno) _ocReavaliarAtivo(oc);
   else _ocRetirarDeUso(oc, alvos);
+}
+
+// O desfecho registrado na ocorrência vale para as OTs vinculadas que pararam os mesmos ativos:
+// tira a pausa da OT desses ativos e grava a liberação na OT (com as evidências da ocorrência).
+// Retorna true se alterou alguma OT ou ativo.
+async function _ocPropagarLiberacaoOTs(oc, soOtId) {
+  if (!oc || oc.status === 'cancelada' || typeof otState === 'undefined' || typeof state === 'undefined' || typeof _ativoIdxById !== 'function') return false;
+  let mudouOT = false;
+  const tocados = new Set();
+  _ocOTsVinculadas(oc).forEach(ot => {
+    if (soOtId && ot.id !== soOtId) return;
+    const ids = otAtivoIds(ot);
+    const paradosOT = oc.ativos.filter(a => a.parado && ids.includes(a.ativoId));
+    const comDesfecho = paradosOT.filter(a => a.liberacao.liberado);
+    if (!comDesfecho.length) return;
+    comDesfecho.forEach(item => {
+      const idx = _ativoIdxById(item.ativoId);
+      const a = idx >= 0 ? state.ativos[idx] : null;
+      if (!a || !(a.pausaOTs || []).includes(ot.id)) return;
+      state.ativos[idx] = { ...a, pausaOTs: a.pausaOTs.filter(x => x !== ot.id) };
+      tocados.add(idx);
+    });
+    // A OT só fica "liberada" quando todos os seus ativos parados na ocorrência tiverem desfecho
+    if (ot.liberacao?.dataHora || comDesfecho.length < paradosOT.length) return;
+    const l = comDesfecho.map(a => a.liberacao).sort((x, y) => _ocDataDesfecho(y).localeCompare(_ocDataDesfecho(x)))[0];
+    const libIds = new Set(comDesfecho.map(a => a.liberacao.liberacaoId).filter(Boolean));
+    const anexos = oc.anexos.filter(x => x.etapa === 'liberacao' && libIds.has(x.liberacaoId)).map(x => ({ ...x }));
+    const desfecho = l.desfecho || 'retorno';
+    const alvo = otState.ordens.find(x => x.id === ot.id);
+    if (!alvo) return;
+    alvo.liberacao = {
+      desfecho, dataHora: _ocDataDesfecho(l), criterio: l.criterio || '', motivo: l.motivo || '',
+      descricao: l.descricao || '', anexos, porId: l.porId || null, porNome: l.porNome || '', em: l.em || _ocAgora(),
+      origem: 'ocorrencia', ocId: oc.id, ocNumero: oc.numero,
+    };
+    otState.publicacoes.push({
+      id: _ocUid(), otId: ot.id, tipo: 'atualizacao',
+      texto: `${OC_DESFECHOS[desfecho]?.label || 'Desfecho'} registrado na ocorrência ${oc.numero} em ${_ocFmtDH(_ocDataDesfecho(l))}${l.criterio ? `. Critério: ${l.criterio}` : ''}${l.motivo ? `. Motivo: ${l.motivo}` : ''}.`,
+      autorId: l.porId || null, autorNome: l.porNome || '', data: _ocAgora(), anexos: anexos.slice(),
+    });
+    mudouOT = true;
+  });
+  if (mudouOT && !(await otSave())) return false;
+  if (tocados.size) {
+    saveState();
+    tocados.forEach(idx => _ativoAvaliarRetornoUso(idx));
+  }
+  return mudouOT || tocados.size > 0;
+}
+
+// Usado ao abrir uma OT: reflete liberações já feitas nas ocorrências vinculadas
+async function ocSincronizarLiberacaoOT(ot) {
+  if (!ot || !_ocFirebaseReady) return false;
+  let mudou = false;
+  for (const id of otOcorrenciaIds(ot)) {
+    if (await _ocPropagarLiberacaoOTs(ocState.ocorrencias[id], ot.id)) mudou = true;
+  }
+  return mudou;
 }
 
 // Fora de uso / baixa: o ativo sai da pausa da ocorrência direto para "Em desuso"

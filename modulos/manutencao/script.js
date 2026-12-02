@@ -54,6 +54,7 @@
       _atualizarBadgesAtivoTabs(ativoEdicaoIndex);
       const avTab = getActiveSubTab('avtab', ['info', 'rotinas', 'ots', 'ocorrencias']);
       if (avTab === 'rotinas') _renderAtivoRotinas();
+      if (avTab === 'ots') _renderAtivoOTs();
       if (avTab === 'ocorrencias' && typeof _renderAtivoOcorrencias === 'function') _renderAtivoOcorrencias();
     }
 
@@ -131,7 +132,7 @@
     if (!ativo || ativo.statusUso !== 'em_pausa') return false;
     const pOTs = ativo.pausaOTs || [];
     const pOcs = ativo.pausaOcorrencias || [];
-    if (pOTs.length === 0 && pOcs.length === 0) return false;
+    // Sem causa registrada (todas já liberadas): volta ao uso. O cadastro não permite pausa sem causa.
     const otsOk = pOTs.every(pid => {
       const ot = (typeof otState !== 'undefined' ? otState.ordens : []).find(o => o.id === pid);
       return !ot || ['concluida', 'cancelada'].includes(ot.status);
@@ -4644,7 +4645,7 @@
       document.getElementById('avtab-btn-' + t).classList.toggle('active', t === tab);
     });
     if (tab === 'rotinas')    _renderAtivoRotinas();
-    if (tab === 'ots')        _renderAtivoOTs();
+    if (tab === 'ots')        { _avOtFiltro = 'abertas'; _renderAtivoOTs(); }
     if (tab === 'ocorrencias' && typeof _renderAtivoOcorrencias === 'function') _renderAtivoOcorrencias();
   }
 
@@ -4662,17 +4663,25 @@
         </button>`
       : '';
 
-    const ordens = (typeof otState !== 'undefined' ? otState.ordens : [])
-      .filter(o => otTemAtivo(o, idx) && !['concluida','cancelada'].includes(o.status))
+    const FINAIS = ['concluida','cancelada'];
+    const todas = (typeof otState !== 'undefined' ? otState.ordens : []).filter(o => otTemAtivo(o, idx));
+    const abertas    = todas.filter(o => !FINAIS.includes(o.status));
+    const encerradas = todas.filter(o => FINAIS.includes(o.status));
+    const enc = _avOtFiltro === 'encerradas';
+    const ordens = (enc ? encerradas : abertas)
       .sort((a, b) => (b.criadoEm || '') < (a.criadoEm || '') ? -1 : 1);
 
+    const subTab = (k, lbl, n) => `<button class="ot-modal-tab-btn${_avOtFiltro === k ? ' active' : ''}" onclick="_avOtSetFiltro('${k}')">${lbl} <span class="ot-modal-tab-badge">${n}</span></button>`;
+    const topo = `<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;">
+        <div class="ot-modal-tabs" style="margin:0;">${subTab('abertas', 'Abertas', abertas.length)}${subTab('encerradas', 'Encerradas', encerradas.length)}</div>
+        ${btnNovaOT}</div>`;
+
     if (ordens.length === 0) {
-      container.innerHTML = `
-        <div style="display:flex;justify-content:flex-end;margin-bottom:12px;">${btnNovaOT}</div>
+      container.innerHTML = `${topo}
         <div class="avot-empty">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
-          <strong>Nenhuma OT em aberto</strong>
-          <span>Este ativo não possui ordens de trabalho ativas no momento</span>
+          <strong>${enc ? 'Nenhuma OT encerrada' : 'Nenhuma OT em aberto'}</strong>
+          <span>${enc ? 'Este ativo não possui ordens de trabalho concluídas ou canceladas' : 'Este ativo não possui ordens de trabalho ativas no momento'}</span>
         </div>`;
       return;
     }
@@ -4687,6 +4696,8 @@
       pendente:    { label: 'Pendente',    cls: 'avot-st-pendente'    },
       em_processo: { label: 'Em Processo', cls: 'avot-st-processo'    },
       em_revisao:  { label: 'Em Revisão',  cls: 'avot-st-revisao'     },
+      concluida:   { label: 'Concluída',   cls: 'avot-st-concluida'   },
+      cancelada:   { label: 'Cancelada',   cls: 'avot-st-cancelada'   },
     };
     const TIPO_CFG = {
       corretiva:   { label: 'Corretiva',   cls: 'avot-tipo-corretiva'   },
@@ -4698,7 +4709,7 @@
     const fmtDate = d => d ? new Date(d + 'T00:00:00').toLocaleDateString('pt-BR') : '—';
     const isVencida = o => o.prazo && new Date(o.prazo + 'T00:00:00') < new Date();
 
-    container.innerHTML = `<div style="display:flex;justify-content:flex-end;margin-bottom:12px;">${btnNovaOT}</div>
+    container.innerHTML = `${topo}
     <div class="avot-list">` + ordens.map(o => {
       const sev  = SEV_CFG[o.severidade]  || { label: o.severidade || '—', cls: 'avot-sev-media' };
       const st   = ST_CFG[o.status]       || { label: o.status || '—',     cls: 'avot-st-pendente' };
@@ -4738,6 +4749,8 @@
     }).join('') + `</div>`;
   }
   window._renderAtivoOTs = _renderAtivoOTs;
+  let _avOtFiltro = 'abertas';
+  window._avOtSetFiltro = k => { _avOtFiltro = k; _renderAtivoOTs(); };
 
   // Rotinas expansíveis: cada rotina mostra/oculta as próprias tarefas (abertas por padrão)
   const _avRotinasFechadas = new Set();
