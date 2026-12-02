@@ -731,10 +731,10 @@
 /* ── Filtro de data ── */
 .ot-date-filter-wrap { position: relative; }
 .ot-date-filter-btn {
-  display: flex; align-items: center; gap: 6px;
-  padding: 7px 12px; font-size: 12.5px; font-weight: 600;
-  color: var(--text-muted); background: var(--bg);
-  border: 1.5px solid var(--border); border-radius: var(--radius);
+  display: flex; align-items: center; gap: 6px; height: 34px; white-space: nowrap;
+  padding: 0 12px; font-size: 12.5px; font-weight: 600;
+  color: var(--text-primary); background: var(--bg-card);
+  border: 1.5px solid var(--border); border-radius: 999px;
   cursor: pointer; transition: var(--transition); font-family: inherit;
 }
 .ot-date-filter-btn svg { width: 14px; height: 14px; }
@@ -743,8 +743,8 @@
 .ot-date-picker-popup {
   position: absolute; top: calc(100% + 6px); left: 0;
   background: var(--bg-card); border: 1.5px solid var(--border);
-  border-radius: var(--radius-lg); box-shadow: 0 8px 24px rgba(11,22,30,0.12);
-  z-index: 1000; min-width: 280px; padding: 14px;
+  border-radius: var(--radius-lg); box-shadow: var(--shadow-lg, 0 8px 24px rgba(11,22,30,0.12));
+  z-index: 1000; min-width: 300px; padding: 14px;
 }
 .ot-date-picker-tabs {
   display: flex; gap: 4px; margin-bottom: 12px;

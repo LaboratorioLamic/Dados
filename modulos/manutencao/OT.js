@@ -551,20 +551,7 @@ function _otBuildTabHTML() {
       </div>
       <button class="ot-filter-ativo-btn" id="ot-filter-ativo-clear" onclick="otClearFilterAtivo()" title="Limpar ativo" style="display:none;">×</button>
     </div>
-    <select class="ot-filter-select" id="ot-filter-tipo" onchange="otFilterChange()">
-      <option value="">Todos os tipos</option>
-      <option value="corretiva">Corretiva</option>
-      <option value="implantacao">Implantação</option>
-      <option value="melhoria">Melhoria</option>
-      <option value="alteracao">Alteração</option>
-    </select>
-    <select class="ot-filter-select" id="ot-filter-sev" onchange="otFilterChange()">
-      <option value="">Toda severidade</option>
-      <option value="critica">Crítica</option>
-      <option value="alta">Alta</option>
-      <option value="media">Média</option>
-      <option value="baixa">Baixa</option>
-    </select>
+    <span id="ot-filtros" class="ocf-group">${_otFiltrosHTML()}</span>
     <!-- Botão de filtro de data (calendário) -->
     <div class="ot-date-filter-wrap" id="ot-date-filter-wrap">
       <button class="ot-date-filter-btn" id="ot-date-filter-btn" onclick="otToggleDatePicker()" title="Filtrar por período">
@@ -650,11 +637,47 @@ function _otBindToolbar() {
 }
 
 function otSearchChange(v) { _otSearchQ = v.toLowerCase(); _otRenderView_mode(); }
-function otFilterChange() {
-  _otFilterTipo = document.getElementById('ot-filter-tipo')?.value || '';
-  _otFilterSev  = document.getElementById('ot-filter-sev')?.value  || '';
+// Filtros Tipo / Severidade em popover (mesmo visual dos filtros de Ocorrências)
+const _OT_FILTROS = [
+  { k: 'tipo', rot: 'Tipo', todos: 'Todos', opts: [['corretiva', 'Corretiva'], ['implantacao', 'Implantação'], ['melhoria', 'Melhoria'], ['alteracao', 'Alteração']] },
+  { k: 'sev',  rot: 'Severidade', todos: 'Todas', opts: [['critica', 'Crítica'], ['alta', 'Alta'], ['media', 'Média'], ['baixa', 'Baixa']] },
+];
+function _otFiltrosHTML() {
+  const check = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg>`;
+  return _OT_FILTROS.map(d => {
+    const atual = d.k === 'tipo' ? _otFilterTipo : _otFilterSev;
+    // Contagem de cada opção com os demais filtros aplicados; opções sem OT ficam ocultas
+    const campo = d.k === 'tipo' ? 'tipo' : 'severidade';
+    const salvo = atual;
+    if (d.k === 'tipo') _otFilterTipo = ''; else _otFilterSev = '';
+    let base = [];
+    try { base = _otGetFiltered(); } catch (_) { /* filtros ainda não iniciados */ }
+    if (d.k === 'tipo') _otFilterTipo = salvo; else _otFilterSev = salvo;
+    const cnt = {};
+    base.forEach(o => { cnt[o[campo]] = (cnt[o[campo]] || 0) + 1; });
+    const opts = [['', d.todos, base.length], ...d.opts.map(([v, l]) => [v, l, cnt[v] || 0]).filter(o => o[2] > 0 || o[0] === atual)];
+    const sel = opts.find(o => o[0] === atual) || opts[0];
+    return `<span class="oc-pop-wrap ocf">
+      <button type="button" class="ocf-btn${atual ? ' active' : ''}" aria-haspopup="true" aria-expanded="false" onclick="ocPopToggle('otf-pop-${d.k}', event)">
+        <span class="ocf-rot">${d.rot}</span><span class="ocf-val">${_escHtml(sel[1])}</span><span class="oc-pop-chev"></span>
+      </button>
+      <div class="oc-pop ocf-pop" id="otf-pop-${d.k}" role="listbox">
+        <div class="oc-pop-head"><span>${d.rot}</span>${atual ? `<button type="button" class="oc-pop-link" onclick="otFiltroEscolher('${d.k}', '')">Limpar</button>` : ''}</div>
+        ${opts.map(([v, l, n]) => `<label class="oc-pop-opt">
+          <input type="radio" name="otf-${d.k}" ${v === atual ? 'checked' : ''} onchange="otFiltroEscolher('${d.k}', '${v}')">
+          <span class="oc-pop-txt"><b>${_escHtml(l)}</b></span><span class="ocf-n">${n}</span>
+          <span class="oc-pop-mark">${check}</span>
+        </label>`).join('')}
+      </div>
+    </span>`;
+  }).join('');
+}
+function otFiltroEscolher(k, v) {
+  if (typeof _ocPopFechar === 'function') _ocPopFechar();
+  if (k === 'tipo') _otFilterTipo = v; else _otFilterSev = v;
   _otRenderView_mode();
 }
+function otFilterChange() { _otRenderView_mode(); }
 
 // ── MODO DE VISUALIZAÇÃO ──────────────────────────────────────
 function otSetViewMode(mode) {
@@ -672,6 +695,9 @@ function otSetViewMode(mode) {
 }
 
 function _otRenderView_mode() {
+  // Contagens dos filtros acompanham busca/ativo/período/dados (não redesenha com popover aberto)
+  const filtros = document.getElementById('ot-filtros');
+  if (filtros && !filtros.querySelector('.oc-pop.open')) filtros.innerHTML = _otFiltrosHTML();
   if (_otViewMode === 'kanban') _otRenderKanban();
   else if (_otViewMode === 'calendario') _otRenderCalendario();
   else if (_otViewMode === 'lista') _otRenderLista();
@@ -897,6 +923,13 @@ function _otRenderKanban() {
 
 function _otCardDeadlineInfo(o) {
   if (!o.prazo) return { diff: null, alertLimit: null, cls: '', txt: '' };
+  // OT finalizada não vence: mostra a conclusão (e se foi fora do prazo) sem destaque de alerta
+  if (o.status === 'concluida') {
+    const atraso = o.dataConclusao ? Math.round((new Date(o.dataConclusao + 'T00:00:00') - new Date(o.prazo + 'T00:00:00')) / 86400000) : 0;
+    return { diff: null, alertLimit: null, cls: '',
+      txt: o.dataConclusao ? `Concluída ${_fmtDate(o.dataConclusao)}${atraso > 0 ? ` · ${atraso}d após o prazo` : ''}` : _fmtDate(o.prazo) };
+  }
+  if (o.status === 'cancelada') return { diff: null, alertLimit: null, cls: '', txt: _fmtDate(o.prazo) };
   const today = new Date(); today.setHours(0,0,0,0);
   const d = new Date(o.prazo + 'T00:00:00');
   const diff = Math.ceil((d - today) / 86400000);

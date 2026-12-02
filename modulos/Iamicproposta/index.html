@@ -665,7 +665,7 @@ Juazeiro do Norte (NTO – Centro) – ÁREA TÉCNICA
 
 Atenciosamente, Dr. Leonardo Bezerra
 Laboratório LAMIC`;
-    const LOGO = 'https://i.imgur.com/qVfGMyc.png';
+    const LOGO = 'https://i.imgur.com/qPGl0Kj.png';   // logo branca: só sobre o cabeçalho escuro do PDF
 
     // ── Estado ────────────────────────────────────────────────────
     const PADRAO_PARAMETROS = { imposto: 0.081, margemMinima: 0.245, margemAlvo: 0.50, examesPorAtendimento: 3 };
@@ -1009,15 +1009,16 @@ Laboratório LAMIC`;
         const { jsPDF } = window.jspdf, doc = new jsPDF({ unit: 'pt', format: 'a4' });
         const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), M = 40;
         const NIGHT = [14, 22, 40], CYAN = [0, 168, 204];
-        doc.setFillColor(...NIGHT); doc.rect(0, 0, W, 78, 'F');
-        doc.setFillColor(...CYAN); doc.rect(0, 78, W, 3, 'F');
+        const HH = 104;   // altura do cabeçalho (comporta a logo em destaque)
+        doc.setFillColor(...NIGHT); doc.rect(0, 0, W, HH, 'F');
+        doc.setFillColor(...CYAN); doc.rect(0, HH, W, 3, 'F');
         const logo = await imagemDataURL(LOGO);
-        if (logo) { try { const ip = doc.getImageProperties(logo), lw = 100, lh = ip.height / ip.width * lw; doc.addImage(logo, 'PNG', M, 39 - Math.min(lh, 50) / 2, lw, Math.min(lh, 50)); } catch (e) {} }
+        if (logo) { try { const ip = doc.getImageProperties(logo), lh = 68, lw = ip.width / ip.height * lh; doc.addImage(logo, 'PNG', M, (HH - lh) / 2, lw, lh); } catch (e) {} }
         doc.setTextColor(255, 255, 255); doc.setFont('helvetica', 'bold'); doc.setFontSize(18);
-        doc.text('Proposta Comercial', W - M, 38, { align: 'right' });
+        doc.text('Proposta Comercial', W - M, 50, { align: 'right' });
         doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.setTextColor(143, 161, 191);
-        doc.text(new Date().toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' }), W - M, 56, { align: 'right' });
-        let y = 112;
+        doc.text(new Date().toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' }), W - M, 68, { align: 'right' });
+        let y = 140;
         doc.setTextColor(40, 48, 66); doc.setFontSize(10.5);
         doc.splitTextToSize(texto, W - M * 2).forEach(l => { if (y > H - 50) { doc.addPage(); y = 50; } doc.text(l, M, y); y += 14; });
         const rs = ordemItens().map(calcItem);

@@ -4707,7 +4707,7 @@
     };
 
     const fmtDate = d => d ? new Date(d + 'T00:00:00').toLocaleDateString('pt-BR') : '—';
-    const isVencida = o => o.prazo && new Date(o.prazo + 'T00:00:00') < new Date();
+    const isVencida = o => o.prazo && !['concluida', 'cancelada'].includes(o.status) && new Date(o.prazo + 'T00:00:00') < new Date();
 
     container.innerHTML = `${topo}
     <div class="avot-list">` + ordens.map(o => {

@@ -329,13 +329,13 @@ function montarPdfInstrucao(c, secs, logo, icones) {
     cor(C.navy, 'fill'); doc.rect(0, 0, W, 5, 'F');
     cor(C.azul, 'fill'); doc.rect(W * 0.62, 0, W * 0.38, 5, 'F');
     if (i === 1) {
-      if (logo) { const p = doc.getImageProperties(logo), lw = 150; doc.addImage(logo, 'PNG', M - 14, 18, lw, lw * p.height / p.width, 'logo'); }
+      if (logo) { const p = doc.getImageProperties(logo), lh = 64; doc.addImage(logo, 'PNG', M, 14, lh * p.width / p.height, lh, 'logo'); }
       fonte('bold', 8); cor(C.azul); doc.text('INSTRUÇÕES DO EXAME', W - M, 38, { align: 'right', charSpace: 1.2 });
       if (ipdf.mn) { fonte('bold', 15); cor(C.navy); doc.text(c.mn, W - M, 56, { align: 'right' }); }
       fonte('normal', 8.5); cor(C.muted); doc.text(`Emitido em ${hoje}`, W - M, ipdf.mn ? 70 : 54, { align: 'right' });
       cor(C.linha, 'draw'); doc.setLineWidth(0.6); doc.line(M, 86, W - M, 86);
     } else {
-      if (logo) { const p = doc.getImageProperties(logo), lw = 92; doc.addImage(logo, 'PNG', M - 8, 16, lw, lw * p.height / p.width, 'logo'); }
+      if (logo) { const p = doc.getImageProperties(logo), lh = 42; doc.addImage(logo, 'PNG', M, 14, lh * p.width / p.height, lh, 'logo'); }
       fonte('bold', 9); cor(C.navy); doc.text(doc.splitTextToSize(textoPdf(c.nome) || c.mn, LW - 130)[0], W - M, 38, { align: 'right' });
       fonte('normal', 8); cor(C.muted); doc.text(`${ipdf.mn ? c.mn + ' · ' : ''}continuação`, W - M, 51, { align: 'right' });
       cor(C.linha, 'draw'); doc.setLineWidth(0.6); doc.line(M, 66, W - M, 66);

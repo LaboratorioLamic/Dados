@@ -172,7 +172,7 @@ let _ocPickerModo   = 'form'; // 'form' | 'filtro'
 let _ocPromptCb     = null;
 let _ocPage         = 0;
 let _ocSort         = { col: 'dataHoraOcorrencia', dir: -1 };
-let _ocFiltro       = { q: '', ativoId: null, tipo: '', sev: '', status: 'abertas', periodo: '12meses', de: '', ate: '', minhas: false };
+let _ocFiltro       = { q: '', ativoId: null, tipo: '', sev: '', aba: 'abertas', status: '', periodo: '12meses', de: '', ate: '', minhas: false };
 let _ocAtivoModo    = 'ocorrencias'; // sub-aba do ativo: 'ocorrencias' | 'timeline'
 
 // ── INICIALIZAÇÃO ─────────────────────────────────────────────
@@ -611,25 +611,7 @@ function _ocBuildTabHTML() {
       </div>
       <button class="ot-filter-ativo-btn" id="oc-filter-ativo-clear" onclick="ocFiltroSet('ativoId', null)" title="Limpar ativo" style="display:none;">×</button>
     </div>
-    <select class="ot-filter-select" id="oc-filter-tipo" onchange="ocFiltroSet('tipo', this.value)">
-      ${_ocMapOptions(OC_TIPOS, '', 'Todos os tipos')}
-    </select>
-    <select class="ot-filter-select" id="oc-filter-sev" onchange="ocFiltroSet('sev', this.value)">
-      <option value="">Toda severidade</option>
-      <option value="critica">Crítica</option><option value="alta">Alta</option>
-      <option value="media">Média</option><option value="baixa">Baixa</option>
-    </select>
-    <select class="ot-filter-select" id="oc-filter-status" onchange="ocFiltroSet('status', this.value)">
-      <option value="abertas" selected>Em aberto</option>
-      ${_ocMapOptions(OC_STATUS, '', null)}
-      <option value="todas">Todas</option>
-    </select>
-    <select class="ot-filter-select" id="oc-filter-periodo" onchange="ocFiltroSet('periodo', this.value)">
-      <option value="12meses" selected>Últimos 12 meses</option>
-      <option value="ano">Ano corrente</option>
-      <option value="todos">Todo o período</option>
-      <option value="custom">Personalizado</option>
-    </select>
+    <span id="oc-filtros" class="ocf-group">${_ocFiltrosHTML()}</span>
     <span id="oc-filter-custom" style="display:none;align-items:center;gap:6px;">
       <input type="date" class="field-input oc-date-input" id="oc-filter-de" onchange="ocFiltroSet('de', this.value)">
       <span style="color:var(--text-muted);font-size:12px;">até</span>
@@ -645,9 +627,80 @@ function _ocBuildTabHTML() {
 </div>`;
 }
 
+// ── FILTROS EM POPOVER ──
+// Status em aberto/encerrado virou subaba (_ocFiltro.aba); o filtro de status só refina dentro dela
+const OC_STATUS_ABA = { abertas: ['aberta', 'em_tratamento', 'aguardando_eficacia'], encerradas: ['encerrada', 'cancelada'] };
+const OC_PERIODOS = { '12meses': 'Últimos 12 meses', ano: 'Ano corrente', todos: 'Todo o período', custom: 'Personalizado' };
+const OC_SEVS = { critica: 'Crítica', alta: 'Alta', media: 'Média', baixa: 'Baixa' };
+
+function _ocFiltroDefs() {
+  const map = (obj) => Object.entries(obj).map(([v, x]) => ({ v, l: typeof x === 'string' ? x : x.label }));
+  return [
+    { k: 'tipo',    rot: 'Tipo',       todos: 'Todos', opts: map(OC_TIPOS) },
+    { k: 'sev',     rot: 'Severidade', todos: 'Todas', opts: map(OC_SEVS) },
+    { k: 'status',  rot: 'Status',     todos: 'Todos', opts: OC_STATUS_ABA[_ocFiltro.aba].map(v => ({ v, l: OC_STATUS[v]?.label || v })) },
+    { k: 'periodo', rot: 'Período',    todos: null,    opts: map(OC_PERIODOS) },
+  ];
+}
+
+function _ocFiltrosHTML() {
+  const chev = '<span class="oc-pop-chev"></span>';
+  // Quantidade de cada opção com os demais filtros aplicados; opções zeradas ficam ocultas
+  const contar = (k, v) => {
+    const salvo = _ocFiltro[k];
+    _ocFiltro[k] = v;
+    let n = 0;
+    try { n = _ocFiltradas().length; } catch (_) { /* dados ainda não carregados */ }
+    _ocFiltro[k] = salvo;
+    return n;
+  };
+  return _ocFiltroDefs().map(d => {
+    const atual = _ocFiltro[d.k] || '';
+    const semCont = v => d.k === 'periodo' && v === 'custom';
+    const opts = [...(d.todos ? [{ v: '', l: d.todos }] : []), ...d.opts]
+      .map(o => ({ ...o, n: semCont(o.v) ? null : contar(d.k, o.v) }))
+      .filter(o => o.v === '' || o.v === atual || o.n === null || o.n > 0);
+    const sel = opts.find(o => o.v === atual) || opts[0];
+    const ativo = d.k === 'periodo' ? atual !== '12meses' : !!atual;
+    return `<span class="oc-pop-wrap ocf">
+      <button type="button" class="ocf-btn${ativo ? ' active' : ''}" aria-haspopup="true" aria-expanded="false" onclick="ocPopToggle('ocf-pop-${d.k}', event)">
+        <span class="ocf-rot">${d.rot}</span><span class="ocf-val">${_ocEsc(sel.l)}</span>${chev}
+      </button>
+      <div class="oc-pop ocf-pop" id="ocf-pop-${d.k}" role="listbox">
+        <div class="oc-pop-head"><span>${d.rot}</span>${ativo && d.todos ? `<button type="button" class="oc-pop-link" onclick="ocFiltroEscolher('${d.k}', '')">Limpar</button>` : ''}</div>
+        ${opts.map(o => `<label class="oc-pop-opt">
+          <input type="radio" name="ocf-${d.k}" ${o.v === atual ? 'checked' : ''} onchange="ocFiltroEscolher('${d.k}', '${o.v}')">
+          <span class="oc-pop-txt"><b>${_ocEsc(o.l)}</b></span>${o.n === null ? '' : `<span class="ocf-n">${o.n}</span>`}
+          <span class="oc-pop-mark">${OC_ICO.check}</span>
+        </label>`).join('')}
+      </div>
+    </span>`;
+  }).join('');
+}
+
+function _ocRenderFiltros() {
+  const el = document.getElementById('oc-filtros');
+  if (el) el.innerHTML = _ocFiltrosHTML();
+}
+
+function ocFiltroEscolher(k, v) {
+  _ocPopFechar();
+  ocFiltroSet(k, v);
+}
+
+function ocAbaSet(aba) {
+  if (_ocFiltro.aba === aba) return;
+  _ocFiltro.aba = aba;
+  _ocFiltro.status = '';   // status de uma aba não existe na outra
+  _ocPage = 0;
+  _ocRenderFiltros();
+  ocRender();
+}
+
 function ocFiltroSet(k, v) {
   _ocFiltro[k] = v;
   _ocPage = 0;
+  if (['tipo', 'sev', 'status', 'periodo'].includes(k)) _ocRenderFiltros();
   if (k === 'periodo') {
     const c = document.getElementById('oc-filter-custom');
     if (c) c.style.display = v === 'custom' ? 'inline-flex' : 'none';
@@ -673,7 +726,7 @@ function _ocEhMinha(oc) {
 
 function _ocDataRef(oc) { return (oc.dataHoraOcorrencia || oc.criadoEm || '').slice(0, 10); }
 
-function _ocFiltradas() {
+function _ocFiltradas(ignorarAba) {
   const f = _ocFiltro;
   const hoje = new Date();
   const limite12 = new Date(hoje.getFullYear() - 1, hoje.getMonth(), hoje.getDate());
@@ -684,8 +737,8 @@ function _ocFiltradas() {
     if (f.ativoId && !oc.ativos.some(a => a.ativoId === f.ativoId)) return false;
     if (f.tipo && oc.tipo !== f.tipo) return false;
     if (f.sev && oc.severidade !== f.sev) return false;
-    if (f.status === 'abertas') { if (!_ocAberta(oc)) return false; }
-    else if (f.status && f.status !== 'todas' && oc.status !== f.status) return false;
+    if (!ignorarAba && (f.aba === 'encerradas') === _ocAberta(oc)) return false;
+    if (!ignorarAba && f.status && oc.status !== f.status) return false;
     const d = _ocDataRef(oc);
     if (f.periodo === '12meses' && d < lim12) return false;
     if (f.periodo === 'ano' && !d.startsWith(String(hoje.getFullYear()))) return false;
@@ -725,6 +778,9 @@ function ocRender() {
   _ocUpdateNavBadge();
   const main = document.getElementById('oc-main');
   if (!main) return;
+  // Contagens dos filtros acompanham busca/ativo/dados (não redesenha com popover aberto)
+  const filtros = document.getElementById('oc-filtros');
+  if (filtros && !filtros.querySelector('.oc-pop.open')) filtros.innerHTML = _ocFiltrosHTML();
   const k = _ocKPIs();
   const kpiEl = document.getElementById('oc-kpis');
   if (kpiEl) {
@@ -785,6 +841,13 @@ function ocRender() {
   main.innerHTML = `
 <div class="ot-list-wrapper oc-list-wrapper">
   <div class="ot-list-toolbar">
+    ${(() => {
+      // Contagem por aba com os demais filtros aplicados (sem o status, que é da aba)
+      const base = _ocFiltradas(true);
+      const nAb = base.filter(_ocAberta).length, nEnc = base.length - nAb;
+      const tab = (k, l, n) => `<button class="ocf-tab${_ocFiltro.aba === k ? ' active' : ''}" onclick="ocAbaSet('${k}')">${l}<span class="ocf-tab-n">${n}</span></button>`;
+      return `<div class="ocf-tabs">${tab('abertas', 'Em aberto', nAb)}${tab('encerradas', 'Encerradas', nEnc)}</div>`;
+    })()}
     <span class="ot-list-count">${total} ocorrência${total !== 1 ? 's' : ''}</span>
   </div>
   <div class="oc-table-scroll">
@@ -809,15 +872,11 @@ function ocSortBy(col) {
 function ocPagina(delta) { _ocPage = Math.max(0, _ocPage + delta); ocRender(); }
 
 function ocFiltroAtalho(tipo) {
-  const st = document.getElementById('oc-filter-status');
-  const sev = document.getElementById('oc-filter-sev');
   _ocFiltro.sev = tipo === 'criticas' ? 'critica' : '';
-  _ocFiltro.status = ['aguardando_eficacia', 'encerrada'].includes(tipo) ? tipo : 'abertas';
+  _ocFiltro.aba = tipo === 'encerrada' ? 'encerradas' : 'abertas';
+  _ocFiltro.status = ['aguardando_eficacia', 'encerrada'].includes(tipo) ? tipo : '';
   _ocFiltro.periodo = 'todos';
-  if (st) st.value = _ocFiltro.status;
-  if (sev) sev.value = _ocFiltro.sev;
-  const per = document.getElementById('oc-filter-periodo');
-  if (per) per.value = 'todos';
+  _ocRenderFiltros();
   const c = document.getElementById('oc-filter-custom');
   if (c) c.style.display = 'none';
   _ocPage = 0;

@@ -134,8 +134,34 @@ function carregarLibsPdf() {
   })), Promise.resolve());
 }
 
+// Logo oficial (arte branca, fundo transparente). Os PDFs têm fundo branco: a arte é pintada
+// de navy num canvas, mantendo a transparência. Sem internet, cai na cópia local abaixo.
+const LOGO_LAMIC_URL = 'https://i.imgur.com/qPGl0Kj.png';
+function _logoTingida(url, rgb) {
+  return new Promise(ok => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      try {
+        const cv = document.createElement('canvas');
+        cv.width = img.naturalWidth; cv.height = img.naturalHeight;
+        const ctx = cv.getContext('2d');
+        ctx.drawImage(img, 0, 0);
+        ctx.globalCompositeOperation = 'source-in';   // pinta só onde a arte tem opacidade
+        ctx.fillStyle = `rgb(${rgb.join(',')})`;
+        ctx.fillRect(0, 0, cv.width, cv.height);
+        ok(cv.toDataURL('image/png'));
+      } catch (e) { ok(null); }
+    };
+    img.onerror = () => ok(null);
+    img.src = url;
+  });
+}
+
 let _logoPdf = null;
 async function logoPdf() {
+  if (_logoPdf) return _logoPdf;
+  _logoPdf = await _logoTingida(LOGO_LAMIC_URL, COR_PDF.navy);
   if (_logoPdf) return _logoPdf;
   try {
     const b = await (await fetch('img/logo-lamic.png')).blob();
@@ -553,13 +579,13 @@ function montarPdfLab(logo) {
     cor(C.navy, 'fill'); doc.rect(0, 0, W, 5, 'F');
     cor(C.azul, 'fill'); doc.rect(W * 0.62, 0, W * 0.38, 5, 'F');
     if (i === 1) {
-      if (logo) { const p = doc.getImageProperties(logo), lw = 150; doc.addImage(logo, 'PNG', M - 14, 18, lw, lw * p.height / p.width); }
+      if (logo) { const p = doc.getImageProperties(logo), lh = 64; doc.addImage(logo, 'PNG', M, 14, lh * p.width / p.height, lh); }
       fonte('bold', 8); cor(C.azul); doc.text(cli ? 'ORÇAMENTO' : emp ? 'PROPOSTA À EMPRESA' : med ? 'PROPOSTA AO MÉDICO' : 'PROPOSTA COMERCIAL', W - M, 38, { align: 'right', charSpace: 1.2 });
       fonte('bold', 15); cor(C.navy); doc.text(nProp, W - M, 56, { align: 'right' });
       fonte('normal', 8.5); cor(C.muted); doc.text(`Emitida em ${dt(hoje)}`, W - M, 70, { align: 'right' });
       cor(C.linha, 'draw'); doc.setLineWidth(0.6); doc.line(M, 86, W - M, 86);
     } else {
-      if (logo) { const p = doc.getImageProperties(logo), lw = 92; doc.addImage(logo, 'PNG', M - 8, 16, lw, lw * p.height / p.width); }
+      if (logo) { const p = doc.getImageProperties(logo), lh = 42; doc.addImage(logo, 'PNG', M, 14, lh * p.width / p.height, lh); }
       fonte('bold', 9); cor(C.navy); doc.text(f.destinatario || (cli ? 'Orçamento' : emp ? 'Proposta à empresa' : med ? 'Proposta ao médico' : 'Proposta comercial'), W - M, 38, { align: 'right' });
       fonte('normal', 8); cor(C.muted); doc.text(`${PM().nome} ${nProp} · continuação`, W - M, 51, { align: 'right' });
       cor(C.linha, 'draw'); doc.setLineWidth(0.6); doc.line(M, 66, W - M, 66);

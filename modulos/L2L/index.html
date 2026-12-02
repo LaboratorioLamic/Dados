@@ -1018,7 +1018,7 @@
     }
 
     // ── Proposta em PDF (acesso interno) ──────────────────────────
-    const LOGO_PDF = 'https://i.imgur.com/qVfGMyc.png';
+    const LOGO_PDF = 'https://i.imgur.com/qPGl0Kj.png';   // arte branca: pintada de navy no PDF (fundo branco)
     const TEXTO_APRESENTACAO = `Ao (Nome fantasia e CNPJ)
 
 Prezado(a) Senhor(a),
@@ -1077,8 +1077,12 @@ Laboratório LAMIC`;
           await new Promise((ok, erro) => { img.onload = ok; img.onerror = () => erro(new Error('logo')); });
           const cv = document.createElement('canvas');
           cv.width = img.naturalWidth; cv.height = img.naturalHeight;
-          cv.getContext('2d').drawImage(img, 0, 0);
-          const lg = 60, alt = lg * img.naturalHeight / img.naturalWidth;
+          const ctx = cv.getContext('2d');
+          ctx.drawImage(img, 0, 0);
+          ctx.globalCompositeOperation = 'source-in';   // pinta só onde a arte tem opacidade
+          ctx.fillStyle = 'rgb(20,40,75)';
+          ctx.fillRect(0, 0, cv.width, cv.height);
+          const lg = 80, alt = lg * img.naturalHeight / img.naturalWidth;
           doc.addImage(cv.toDataURL('image/png'), 'PNG', (210 - lg) / 2, 10, lg, alt);
           y = 10 + alt + 10;
         } catch (e) { console.warn('Logotipo não carregado:', e); }

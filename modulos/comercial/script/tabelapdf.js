@@ -142,7 +142,7 @@ function montarPdfTabela(logo, cx, itens) {
     doc.setPage(i);
     cor(C.navy, 'fill'); doc.rect(0, 0, W, 5, 'F');
     cor(C.azul, 'fill'); doc.rect(W * 0.62, 0, W * 0.38, 5, 'F');
-    if (logo) { const p = doc.getImageProperties(logo), lw = i === 1 ? 120 : 92; doc.addImage(logo, 'PNG', M - 10, 16, lw, lw * p.height / p.width); }
+    if (logo) { const p = doc.getImageProperties(logo), lh = i === 1 ? 48 : 42; doc.addImage(logo, 'PNG', M, 12, lh * p.width / p.height, lh); }
     fonte('bold', 8); cor(C.azul); doc.text('TABELA DE PREÇOS', W - M, 34, { align: 'right', charSpace: 1.2 });
     fonte('bold', 10); cor(C.navy); doc.text(doc.splitTextToSize(cx.nome, 260)[0], W - M, 48, { align: 'right' });
     cor(C.linha, 'draw'); doc.setLineWidth(0.6); doc.line(M, 66, W - M, 66);
