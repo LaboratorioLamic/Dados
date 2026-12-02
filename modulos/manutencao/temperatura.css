@@ -69,7 +69,10 @@
 #tab-temperatura table, .temp-modal table, #cpanel-temperatura table { width: 100%; border-collapse: collapse; font-size: 13px; }
 #tab-temperatura th, .temp-modal th, #cpanel-temperatura th { background: var(--bg); text-align: left; padding: 8px 10px; color: var(--text-secondary); font-weight: 600; font-size: 12px; position: sticky; top: 0; z-index: 1; }
 #tab-temperatura td, .temp-modal td, #cpanel-temperatura td { padding: 7px 10px; border-top: 1px solid var(--border); color: var(--text-primary); vertical-align: middle; }
-#tab-temperatura td.out { color: var(--red); font-weight: 700; }
+#tab-temperatura td.out { color: #b45f06; font-weight: 700; }
+#tab-temperatura td.crit { color: #c1121f; background: rgba(230,57,70,.14); font-weight: 800; }
+#tab-temperatura td.crit i { font-size: .8em; margin-right: 2px; }
+#tab-temperatura tr.crit-lin > td:first-child { box-shadow: inset 3px 0 0 #c1121f; }
 td.miss { color: var(--text-muted); }
 tr.hol td { color: var(--text-muted) !important; background: repeating-linear-gradient(45deg, transparent 0 6px, var(--bg) 6px 12px); }
 tr.temp-arq td { opacity: .55; }
@@ -421,3 +424,15 @@ tr.ocf-on + tr.temp-det .temp-obs { display: flex; }
 .temp-acs-rh { background: rgba(100,116,139,.1); color: #64748b; }
 .temp-acs-mn { font-size: 12px; color: var(--text-secondary, #64748b); white-space: nowrap; }
 .temp-cfg-card h4 .temp-eqf { display: inline-flex; flex-wrap: wrap; gap: 6px; margin-left: 14px; font-weight: 400; }
+
+/* temperatura crítica no lançamento */
+.temp-mb td input.crit { border-color: #9d0208; background: rgba(230,57,70,.22); color: #9d0208; font-weight: 800; }
+.temp-crit-av { display: flex; gap: 8px; align-items: center; padding: 8px 10px; margin-bottom: 8px; border-radius: 8px; background: rgba(230,57,70,.12); border: 1px solid rgba(230,57,70,.45); color: #9d0208; font-size: .85rem; font-weight: 600; }
+.temp-obs input.obrig { border-color: #e63946 !important; box-shadow: 0 0 0 2px rgba(230,57,70,.2); }
+.temp-dp-prev { flex: 1 1 100%; display: flex; flex-direction: column; gap: 6px; padding: 10px 14px; border-radius: 10px; background: var(--bg-secondary, rgba(0,0,0,.03)); border: 1px solid var(--border); font-size: 13px; color: var(--text-primary); }
+.temp-dp-l { display: flex; align-items: center; gap: 8px; }
+.temp-dp-l > span:first-child { flex: 0 0 96px; font-size: 12px; font-weight: 500; color: var(--text-secondary); }
+.temp-dp-l > span:first-child i { color: #c1121f; width: 14px; }
+.temp-dp-lim { padding: 2px 8px; border-radius: 6px; background: rgba(230,57,70,.08); color: #c1121f; font-weight: 600; font-variant-numeric: tabular-nums; }
+.temp-dp-ou { font-size: 12px; color: var(--text-secondary); }
+.temp-dp-ft { font-size: 11.5px; color: var(--text-secondary); padding-top: 4px; border-top: 1px dashed var(--border); }

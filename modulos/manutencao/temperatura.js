@@ -89,6 +89,13 @@ const _tYm = (a, m) => `${a}-${_tP2(m + 1)}`;
 const _tIso = (a, m, d) => `${a}-${_tP2(m + 1)}-${_tP2(d)}`;
 const _tBR = (iso) => iso ? iso.slice(8, 10) + '/' + iso.slice(5, 7) + '/' + iso.slice(0, 4) : '';
 const _tNum = (v) => { if (v === '' || v == null) return null; const n = parseFloat(String(v).replace(',', '.')); return isNaN(n) ? null : n; };
+// limite crítico: média da faixa ± k desvios (desvio = meia faixa). Padrão: atual k=2; mín/máx k=3 (cada equipamento pode customizar)
+const T_K_ATUAL = 'atual', T_K_EXTREMO = 'extremo', T_DP_PADRAO = { atual: 2, extremo: 3 };
+function _tDp(e, qual) { const v = qual === T_K_ATUAL ? e?.dpAtual : e?.dpExtremo; return v > 0 ? v : T_DP_PADRAO[qual]; }
+function _tLimCritK(min, max, k) { if (min == null || max == null || !(k > 0)) return null; const md = (min + max) / 2, dp = (max - min) / 2; return [md - k * dp, md + k * dp]; }
+function _tLimCrit(e, qual) { return _tLimCritK(e?.min, e?.max, _tDp(e, qual)); }
+function _tCrit(e, v, k) { const l = _tLimCrit(e, k); return v != null && !!l && (v < l[0] || v > l[1]); }
+function _tLeituraCrit(e, at, mn, mx) { return _tCrit(e, at, T_K_ATUAL) || _tCrit(e, mn, T_K_EXTREMO) || _tCrit(e, mx, T_K_EXTREMO); }
 const _tFmt = (v) => v == null ? '—' : Number(v).toFixed(1).replace('.', ',');
 function _tAgora() { return new Date(Date.now() + (window._dbClockSkewMs || 0)); }
 function _tToast(m, t) { if (typeof showToast === 'function') showToast(m, t); }
@@ -316,7 +323,8 @@ function _tDetalheHtml() {
   const a = tempState.ano, m = tempState.mes, ultimo = new Date(a, m + 1, 0).getDate();
   const ag = _tAgora(), hoje = _tIso(ag.getFullYear(), ag.getMonth(), ag.getDate());
   const podeLancar = _tCan('lancarLeituras');
-  const cel = (v) => `<td class="${v != null && (v < e.min || v > e.max) ? 'out' : ''}">${_tFmt(v)}</td>`;
+  const cel = (v, k) => _tCrit(e, v, k) ? `<td class="crit" title="Temperatura crítica"><i class="fas fa-triangle-exclamation"></i> ${_tFmt(v)}</td>`
+    : `<td class="${v != null && (v < e.min || v > e.max) ? 'out' : ''}">${_tFmt(v)}</td>`;
   const quick = (iso, t) => {
     if (!podeLancar) return `<td colspan="3" class="miss">—</td>`;
     // caixas (sob rotina): botão verde, sem cobrança de prazo
@@ -334,9 +342,10 @@ function _tDetalheHtml() {
     if ((fer || dom) && !lm && !lt) { if (fer) linhas.push(`<tr class="hol"><td>${iso.slice(8)}/${iso.slice(5, 7)}</td><td colspan="8"><i class="fas fa-calendar-xmark"></i> ${_tEsc(fer.nome || 'Feriado')}</td></tr>`); continue; }
     const resp = [lm, lt].filter(Boolean).map(l => l.nome || l.login).filter((v, i, arr) => arr.indexOf(v) === i).join(', ');
     const bloco = (l, t) => l?.abono ? `<td colspan="3" class="temp-abn-c" title="${_tEsc(l.justificativa || '')}"><i class="fas fa-wrench"></i> ${_tEsc(TEMP_ABONOS[l.abono] || l.abono)}</td>`
-      : l && l.atual != null ? cel(l.min) + cel(l.max) + cel(l.atual) : quick(iso, t);
+      : l && l.atual != null ? cel(l.min, T_K_EXTREMO) + cel(l.max, T_K_EXTREMO) + cel(l.atual, T_K_ATUAL) : quick(iso, t);
     const just = [lm, lt].some(l => l?.justificativa || l?.ocorrenciaId);   // balão: observação e/ou ocorrência
-    linhas.push(`<tr><td>${iso.slice(8)}/${iso.slice(5, 7)}${just ? ` <button type="button" class="temp-nota-bt ${[lm, lt].some(l => l?.ocorrenciaId) ? 'oc' : ''}" title="Ver observação" onclick="tempVerNotas(event,'${e.id}','${iso}')"><i class="fas fa-comment-dots"></i></button>` : ''}</td><td>${_tEsc(resp || '—')}</td>${bloco(lm, 'manha')}${bloco(lt, 'tarde')}
+    const critDia = [lm, lt].some(l => l && !l.abono && _tLeituraCrit(e, l.atual, l.min, l.max));
+    linhas.push(`<tr${critDia ? ' class="crit-lin"' : ''}><td>${iso.slice(8)}/${iso.slice(5, 7)}${just ? ` <button type="button" class="temp-nota-bt ${[lm, lt].some(l => l?.ocorrenciaId) ? 'oc' : ''}" title="Ver observação" onclick="tempVerNotas(event,'${e.id}','${iso}')"><i class="fas fa-comment-dots"></i></button>` : ''}</td><td>${_tEsc(resp || '—')}</td>${bloco(lm, 'manha')}${bloco(lt, 'tarde')}
       <td class="temp-act">${podeLancar && (lm || lt) ? `<i class="fas fa-pen" title="Editar" onclick="tempAbrirRegistro('${iso}','${lm ? 'manha' : 'tarde'}','${e.id}',true)"></i><i class="fas fa-trash" title="Excluir" onclick="tempExcluirLeitura('${e.id}','${iso}')"></i>` : ''}</td></tr>`);
   }
   const vinc = _tVinculo(e);
@@ -366,6 +375,9 @@ async function _tDesenharGrafico() {
     dias.push(rotina ? `${_tP2(d)}/${_tP2(m + 1)}` : d); man.push(vm); tar.push(vt);
     [['manha', lm], ['tarde', lt]].forEach(([t, l]) => { const ok = l?.atual != null && l.min != null && l.max != null; faixa[t][0].push(ok ? l.min : null); faixa[t][1].push(ok ? l.max : null); });
   }
+  const lim2 = _tLimCrit(e, T_K_ATUAL) || [-Infinity, Infinity];
+  const vals = [...man, ...tar, ...faixa.manha[0], ...faixa.manha[1], ...faixa.tarde[0], ...faixa.tarde[1]].filter(v => v != null);
+  const perto = [vals.some(v => v <= lim2[0]), vals.some(v => v >= lim2[1])];   // [inferior, superior]
   // o canvas é recriado a cada render: o gráfico anterior pode estar em canvas já removido
   try { _tChart?.destroy(); } catch (err) { /* canvas antigo já saiu da página */ }
   try { Chart.getChart(cv)?.destroy(); } catch (err) { /* idem */ }
@@ -376,6 +388,8 @@ async function _tDesenharGrafico() {
       { label: 'Tarde', data: tar, borderColor: '#f4a261', backgroundColor: '#f4a261', tension: .3, pointRadius: 3, spanGaps: rotina },
       { label: 'Máx', data: dias.map(() => e.max), borderColor: '#e63946', borderDash: [6, 4], pointRadius: 0, borderWidth: 1.5 },
       { label: 'Mín', data: dias.map(() => e.min), borderColor: '#2a9d8f', borderDash: [6, 4], pointRadius: 0, borderWidth: 1.5 },
+      // limite crítico (média ± 3 desvios): só o lado do qual algum valor se aproximou (passou de ± 2 desvios): acima/abaixo disso exige observação
+      ...(_tLimCrit(e, T_K_EXTREMO) || []).map((v, i) => [v, i]).filter(([, i]) => perto[i]).map(([v, i]) => ({ label: (i && perto[0]) ? '_crit_max' : 'Limite crítico', grupo: 'Limite crítico', data: dias.map(() => v), borderColor: '#9d0208', borderDash: [2, 3], pointRadius: 0, borderWidth: 1.5 })),
       // faixa mín–máx registrada em cada turno (área na cor do turno)
       // manhã: azul sólido; tarde: laranja tracejado — cores e bordas distintas para destacar uma da outra
       ...[['manha', 'Manhã', '0,150,199', [], .22], ['tarde', 'Tarde', '231,111,31', [5, 4], .20]].flatMap(([t, grupo, c, dash, a]) => [
@@ -741,15 +755,22 @@ function tempValidar(inp) {
   marca('min', mn, (at != null && mn > at) || (mx != null && mn > mx));
   marca('max', mx, (at != null && mx < at) || (mn != null && mx < mn));
   const fora = at != null && (at < e.min || at > e.max), ab = tr.classList.contains('abn');
+  const crit = !ab && _tLeituraCrit(e, at, mn, mx);
+  [['atual', at, T_K_ATUAL], ['min', mn, T_K_EXTREMO], ['max', mx, T_K_EXTREMO]].forEach(([f, v, k]) => tr.querySelector(`[data-f=${f}]`).classList.toggle('crit', !ab && _tCrit(e, v, k)));
   const det = _tDet(tr), jt = det?.querySelector('[data-f=just]');
   const sw = det?.querySelector('.temp-oc-sw');
   tr.classList.toggle('fora', fora && !ab);
-  tr.classList.toggle('det-on', ab || tr.classList.contains('obs-on') || fora);   // fora da faixa: só sugere observação (sem ocorrência)
+  tr.classList.toggle('crit', crit);
+  tr.classList.toggle('det-on', ab || tr.classList.contains('obs-on') || fora || crit);   // fora da faixa: só sugere observação (sem ocorrência)
   if (!ab && !fora && tr.classList.contains('ocf-on')) { tr.classList.remove('ocf-on'); const c = det?.querySelector('[data-f=oc]'); if (c) c.checked = false; }
   const ocf = tr.classList.contains('ocf-on');
   const limp = det?.querySelector('[data-f=abono]:checked')?.value === 'limpeza';   // limpeza: observação opcional
-  if (jt) jt.placeholder = ocf ? 'Descrição da ocorrência — o que aconteceu?' : ab && !limp ? 'Observação obrigatória — ex.: compressor parou, aguardando conserto' : fora ? 'Fora da faixa — sugerimos anotar o motivo (ex.: porta ficou aberta) · opcional' : 'Observação (opcional)';
+  if (jt) jt.placeholder = ocf ? 'Descrição da ocorrência — o que aconteceu?' : ab && !limp ? 'Observação obrigatória — ex.: compressor parou, aguardando conserto' : crit ? 'Temperatura crítica — obrigatório descrever o motivo da alteração (ex.: porta aberta, queda de energia)' : fora ? 'Fora da faixa — sugerimos anotar o motivo (ex.: porta ficou aberta) · opcional' : 'Observação (opcional)';
   sw?.classList.toggle('hide', !ab && !fora);
+  jt?.classList.toggle('obrig', crit && (jt.value || '').trim().length < 3);
+  let av = det?.querySelector('.temp-crit-av');
+  if (crit && !av && det) { av = document.createElement('div'); av.className = 'temp-crit-av'; av.innerHTML = '<i class="fas fa-triangle-exclamation"></i> Temperatura crítica registrada. Descreva na observação o motivo da alteração para poder salvar.'; det.querySelector('.temp-det-in')?.prepend(av); }
+  if (!crit) av?.remove();
 }
 function _tValidarInput(i) { if (i) tempValidar(i); }
 
@@ -801,6 +822,7 @@ async function tempSalvarRegistro() {
       return;
     }
     if (at == null) { erros.push(`${nome}: informe a temperatura atual`); return; }
+    if (_tLeituraCrit(e, at, mn, mx) && just.length < 3) { erros.push(`${nome}: temperatura crítica — descreva na observação o motivo da alteração`); return; }
     if ((mn != null && mn > at) || (mx != null && mx < at) || (mn != null && mx != null && mn > mx)) { erros.push(`${nome}: mínima ≤ atual ≤ máxima`); return; }
     const chave = _tChave(e.id, data, turno), ant = mes[chave];
     const reg = { equipId: e.id, data, turno, min: mn, max: mx, atual: at, abono: null, justificativa: just || null,
@@ -1169,6 +1191,12 @@ function tempAbrirEquip(id) {
             <input type="checkbox" id="temp-c-transp" ${ed.obrigatorio === false ? 'checked' : ''}><span class="temp-sw"></span>
             <span class="temp-sw-tx"><b><i class="fas fa-truck"></i> Transporte</b><small>Sob rotina — sem pendência nem aviso</small></span></label>
         </div></div>
+      <div class="temp-cfg-sec"><span class="temp-cfg-st"><i class="fas fa-triangle-exclamation"></i> Limite crítico (desvio padrão)</span>
+        <div class="temp-cfg-row">
+          <label class="temp-cfg-num"><span>Atual (DP)</span><div class="temp-in-un"><input id="temp-c-dpa" inputmode="decimal" value="${Number(_tDp(ed, T_K_ATUAL)).toFixed(1).replace('.', ',')}" placeholder="2,0"><em>DP</em></div></label>
+          <label class="temp-cfg-num"><span>Mín/Máx (DP)</span><div class="temp-in-un"><input id="temp-c-dpe" inputmode="decimal" value="${Number(_tDp(ed, T_K_EXTREMO)).toFixed(1).replace('.', ',')}" placeholder="3,0"><em>DP</em></div></label>
+          <div class="temp-dp-prev" id="temp-c-dpprev"></div>
+        </div></div>
       <div class="temp-cfg-sec"><span class="temp-cfg-st"><i class="fas fa-link"></i> Vínculo</span>
         <div class="temp-cfg-row">
           <input type="hidden" id="temp-c-ativo" value="${ed.ativoId ? 'a:' + _tEsc(ed.ativoId) : ed.ambienteId ? 'm:' + _tEsc(ed.ambienteId) : ''}">
@@ -1180,7 +1208,33 @@ function tempAbrirEquip(id) {
       <button class="temp-btn" onclick="tempFecharEquip()">Cancelar</button>
       <button class="temp-btn pri temp-btn-lg" onclick="tempSalvarEquip()"><i class="fas fa-check"></i>${_tCfgEdit ? 'Salvar alterações' : 'Adicionar equipamento'}</button></div></div>`;
   ov.classList.add('open');
+  // DP: só dígitos + 1 casa decimal; ao sair do campo completa com ",0"
+  ['temp-c-dpa', 'temp-c-dpe'].forEach(i => {
+    const inp = document.getElementById(i); if (!inp) return;
+    inp.addEventListener('input', () => {
+      const m = inp.value.replace('.', ',').replace(/[^\d,]/g, '').match(/^(\d*)(,?)(\d?)/);
+      const v = m[1] + m[2] + m[3]; if (v !== inp.value) inp.value = v;
+    });
+    inp.addEventListener('blur', () => {
+      const v = inp.value.replace(/,$/, ''); if (!v) return;
+      inp.value = /,/.test(v) ? (v.startsWith(',') ? '0' + v : v) : v + ',0'; _tDpPrev();
+    });
+  });
+  ['temp-c-min', 'temp-c-max', 'temp-c-dpa', 'temp-c-dpe'].forEach(i => document.getElementById(i)?.addEventListener('input', _tDpPrev));
+  _tDpPrev();
   setTimeout(() => document.getElementById(_tCfgEdit ? 'temp-c-leg' : 'temp-c-cod')?.focus(), 30);
+}
+// desvio: número > 0 com no máximo 1 casa decimal
+function _tDpLer(id) { const t = (document.getElementById(id)?.value || '').trim(); if (!/^\d+([.,]\d)?$/.test(t)) return null; const v = _tNum(t); return v > 0 ? v : null; }
+function _tDpPrev() {
+  const el = document.getElementById('temp-c-dpprev'); if (!el) return;
+  const g = (id) => _tNum(document.getElementById(id)?.value || ''), mn = g('temp-c-min'), mx = g('temp-c-max');
+  const ka = _tDpLer('temp-c-dpa'), ke = _tDpLer('temp-c-dpe');
+  if (mn == null || mx == null || mn >= mx) { el.innerHTML = '<span class="temp-fx">Informe a faixa para ver os limites.</span>'; return; }
+  const dp = (mx - mn) / 2, f = (k) => { const l = _tLimCritK(mn, mx, k); return l ? `<span class="temp-dp-lim">&lt; ${_tFmt(l[0])} ºC</span><span class="temp-dp-ou">ou</span><span class="temp-dp-lim">&gt; ${_tFmt(l[1])} ºC</span>` : '<span class="temp-ic-red">valor inválido (ex.: 2,5)</span>'; };
+  el.innerHTML = `<div class="temp-dp-l"><span><i class="fas fa-temperature-half"></i> Atual</span>${f(ka)}</div>
+    <div class="temp-dp-l"><span><i class="fas fa-arrows-up-down"></i> Mín/Máx</span>${f(ke)}</div>
+    <small class="temp-dp-ft">1 DP = ${_tFmt(dp)} ºC · média ${_tFmt((mn + mx) / 2)} ºC</small>`;
 }
 function tempFecharEquip() { document.getElementById('temp-vinc-pop')?.remove(); document.getElementById('temp-ov')?.classList.remove('open'); _tCfgEdit = null; }
 // ── popover de vínculo (ativo ou sala) com busca e filtros ──
@@ -1264,6 +1318,8 @@ async function tempSalvarEquip() {
   const unidadeId = g('temp-c-un'), codigo = g('temp-c-cod').toUpperCase(), min = _tNum(g('temp-c-min')), max = _tNum(g('temp-c-max'));
   if (!unidadeId || !codigo) { _tToast('Informe unidade e código.', 'error'); return; }
   if (min == null || max == null || min >= max) { _tToast('Faixa inválida: mín deve ser menor que máx.', 'error'); return; }
+  const dpAtual = _tDpLer('temp-c-dpa'), dpExtremo = _tDpLer('temp-c-dpe');
+  if (!dpAtual || !dpExtremo) { _tToast('Desvio padrão inválido: use número maior que zero com até 1 casa decimal (ex.: 2,5).', 'error'); return; }
   const id = _tCfgEdit || ('tq_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5));
   if (Object.values(tempState.equipamentos).some(e => e.id !== id && e.unidadeId === unidadeId && String(e.codigo).toUpperCase() === codigo)) { _tToast('Já existe esse código na unidade.', 'error'); return; }
   const ant = tempState.equipamentos[id] || {};
@@ -1274,6 +1330,7 @@ async function tempSalvarEquip() {
   const reg = { id, unidadeId, codigo, tipo: g('temp-c-tipo'), legenda: g('temp-c-leg'), min, max, obrigatorio: !document.getElementById('temp-c-transp').checked,
     ativoId: g('temp-c-ativo').startsWith('a:') ? g('temp-c-ativo').slice(2) : null,
     ambienteId: g('temp-c-ativo').startsWith('m:') ? g('temp-c-ativo').slice(2) : null,
+    dpAtual: dpAtual === T_DP_PADRAO.atual ? null : dpAtual, dpExtremo: dpExtremo === T_DP_PADRAO.extremo ? null : dpExtremo,   // null = padrão
     ...(ant.legado ? { legado: ant.legado } : {}),
     ativo: ant.ativo !== false, criadoEm: ant.criadoEm || dbServerTs(), atualizadoEm: dbServerTs(), atualizadoPor: _tLogin() };
   const ok = await dbUpdateT({ [`${TEMP_RAIZ}/equipamentos/${id}`]: reg });

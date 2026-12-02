@@ -627,7 +627,7 @@
 
         const withCourse = progressRows
             .map(p => ({ ...p, course: courseByIds.get(`${p.slug}|${p.subjectId}|${p.themeId}`) }))
-            .filter(p => p.course && p.total > 0)
+            .filter(p => p.course && p.total > 0 && p.pct < 100)
             .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
 
         if (withCourse.length === 0) {

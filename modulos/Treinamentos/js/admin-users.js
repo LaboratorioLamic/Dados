@@ -380,14 +380,20 @@
     // % de módulos assistidos por curso (progress/byUser, gravado por
     // js/main.js) — mesmo dado exibido no Perfil do próprio aluno
     // (js/student-profile.js), aqui do lado do admin.
-    function renderUserProgress(progressRows, courseIndex) {
+    // Só cursos em andamento: concluídos (100%) ou já aprovados no histórico
+    // ficam de fora — aparecem nos cards de aprovação abaixo.
+    function renderUserProgress(progressRows, courseIndex, historyRows = []) {
         if (!userHistoryProgressBlock || !userHistoryProgressList) return;
         const courseByIds = new Map();
         courseIndex.forEach(course => courseByIds.set(`${course.slug}|${course.subjectId}|${course.themeId}`, course));
+        const approved = new Set(historyRows
+            .filter(r => r.approved && r.subjectId && r.themeId)
+            .map(r => `${r.slug}|${r.subjectId}|${r.themeId}`));
 
         const withCourse = progressRows
             .map(p => ({ ...p, course: courseByIds.get(`${p.slug}|${p.subjectId}|${p.themeId}`) }))
-            .filter(p => p.course && p.total > 0)
+            .filter(p => p.course && p.total > 0 && p.pct < 100
+                && !approved.has(`${p.slug}|${p.subjectId}|${p.themeId}`))
             .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
 
         if (withCourse.length === 0) {
@@ -485,7 +491,7 @@
             historyRowsCache = historyRows;
             buildApprovedCounts();
             const rows = historyRowsForUser(user);
-            renderUserProgress(progressRows, courseIndex);
+            renderUserProgress(progressRows, courseIndex, rows);
 
             const approvedCount = rows.filter(r => r.approved).length;
             const { unit, role } = unitRoleOf(user);
