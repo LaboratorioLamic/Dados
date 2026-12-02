@@ -410,7 +410,7 @@ function msgCloseDrawer() {
     _closeAllPopups();
 }
 function _showView(id) {
-    ['msgViewList', 'msgViewThread', 'msgViewCompose'].forEach(v => {
+    ['msgViewList', 'msgViewThread', 'msgViewCompose', 'msgViewNew'].forEach(v => {
         const el = document.getElementById(v);
         if (el) el.style.display = (v === id) ? 'flex' : 'none';
     });
@@ -433,7 +433,19 @@ function _threadTitle(thread) {
     // Nomes dos outros participantes
     const others = (thread.participants || []).filter(p => String(p) !== (me && me.id));
     if (!others.length) return thread.createdBy ? thread.createdBy.name : 'Conversa';
-    const names = others.map(_userName);
+    // Participante fora da lista de ativos (inativo/excluído ou lista ainda
+    // não carregada): usa o nome gravado em createdBy/autor das mensagens
+    // em vez de exibir o id cru.
+    const allUsers = (typeof users !== 'undefined' && Array.isArray(users)) ? users : [];
+    const nomeDe = (id) => {
+        const s = String(id);
+        const u = allUsers.find(u => String(u.id) === s || String(u.user) === s);
+        if (u && (u.name || u.user)) return u.name || u.user;
+        if (thread.createdBy && String(thread.createdBy.id) === s && thread.createdBy.name) return thread.createdBy.name;
+        const m = _msgsArr(thread).find(m => m.autor && String(m.autor.id) === s && m.autor.name);
+        return m ? m.autor.name : 'Usuário removido';
+    };
+    const names = others.map(nomeDe);
     if (names.length <= 2) return names.join(', ');
     return `${names[0]}, ${names[1]} +${names.length - 2}`;
 }
@@ -586,12 +598,43 @@ async function _postSystem(threadId, texto) {
     patch['lastMsgAt'] = now;
     return _updateThread(threadId, patch);
 }
+// Grupo = mais de 2 membros; com 2 é conversa individual (estilo WhatsApp).
+// Criado como grupo (tipo 'grupo') continua grupo mesmo se sair gente e
+// sobrarem 2 — senão viraria "conversa" e seria reaberto como individual.
+function _isGrupo(t) { return t.tipo === 'grupo' || (t.participants || []).length > 2; }
+let _listaAba = (() => { try { return localStorage.getItem('msgListaAba') || 'grupos'; } catch (_) { return 'grupos'; } })();
+function msgSetListaAba(aba) {
+    _listaAba = aba === 'conversas' ? 'conversas' : 'grupos';
+    try { localStorage.setItem('msgListaAba', _listaAba); } catch (_) {}
+    _renderThreadList();
+}
+// Subabas: destaca a aba com não lidas (cor + contador), mesmo sem estar selecionada.
+function _renderSubTabs(all) {
+    const tabs = document.querySelectorAll('#msgSubTabs .msg-subtab');
+    if (!tabs.length) return;
+    const unread = { grupos: 0, conversas: 0 }, mention = { grupos: false, conversas: false };
+    all.forEach(t => {
+        const k = _isGrupo(t) ? 'grupos' : 'conversas';
+        unread[k] += _unreadCount(t);
+        if (_pendingMentionCount(t) > 0) mention[k] = true;
+    });
+    tabs.forEach(b => {
+        const k = b.dataset.aba, n = unread[k];
+        b.classList.toggle('active', k === _listaAba);
+        b.classList.toggle('has-unread', n > 0);
+        b.classList.toggle('has-mention', mention[k]);
+        const badge = b.querySelector('.msg-subtab-badge');
+        if (badge) badge.textContent = n ? (n > 99 ? '99+' : n) : '';
+    });
+}
 function _renderThreadList() {
     const box = document.getElementById('msgThreadList');
     if (!box) return;
-    const list = _visibleThreads();
+    const all = _visibleThreads();
+    _renderSubTabs(all);
+    const list = all.filter(t => _isGrupo(t) === (_listaAba === 'grupos'));
     if (!list.length) {
-        box.innerHTML = `<div class="msg-empty"><i class="fas fa-comment-dots"></i><p>Nenhuma conversa ainda.<br>Toque em <i class="fas fa-pen-to-square"></i> para começar.</p></div>`;
+        box.innerHTML = `<div class="msg-empty"><i class="fas ${_listaAba === 'grupos' ? 'fa-users' : 'fa-comment-dots'}"></i><p>${_listaAba === 'grupos' ? 'Nenhum grupo ainda.' : 'Nenhuma conversa ainda.'}<br>Toque em <i class="fas fa-pen-to-square"></i> para começar.</p></div>`;
         return;
     }
     box.innerHTML = list.map(t => {
@@ -1250,15 +1293,87 @@ async function msgDeleteMessage(msgId, skipConfirm) {
 // ---------------------------------------------------------------------------
 // Composer de NOVA mensagem
 // ---------------------------------------------------------------------------
+// Botão "nova": abre a lista de contatos (como no WhatsApp). Tocar num
+// contato reabre a conversa individual existente ou inicia uma nova;
+// "Novo grupo" leva ao formulário de grupo (nome + 2 ou mais membros).
 function msgOpenComposer() {
     if (!_me()) { _toast('Faça login para enviar mensagens.', 'error'); return; }
-    _draft.compose = { mentions: [], cards: [], anexos: [], titulo: '' };
+    _cardPendente = null;
+    const s = document.getElementById('msgNewSearch');
+    if (s) s.value = '';
+    _renderNovaLista();
+    _showView('msgViewNew');
+    if (typeof window._carregarContasDados === 'function') window._carregarContasDados().then(() => { if (document.getElementById('msgViewNew').style.display !== 'none') _renderNovaLista(); }).catch(() => {});
+    setTimeout(() => s && s.focus(), 30);
+}
+function _renderNovaLista() {
+    const box = document.getElementById('msgNewList');
+    if (!box) return;
+    const me = _me();
+    const q = _normBusca((document.getElementById('msgNewSearch') || {}).value || '');
+    const contatos = _usersList()
+        .filter(u => String(u.id) !== (me && me.id))
+        .filter(u => !q || _normBusca(u.name || u.user).includes(q))
+        .sort((a, b) => String(a.name || a.user).localeCompare(String(b.name || b.user), 'pt-BR'));
+    const grupoBtn = q ? '' : `
+        <div class="msg-thread-card msg-new-grupo" onclick="msgOpenNovoGrupo()">
+            <div class="msg-avatar msg-avatar--grupo"><i class="fas fa-users"></i></div>
+            <div class="msg-thread-card-body"><span class="msg-thread-card-name">Novo grupo</span></div>
+        </div>
+        <div class="msg-new-sep">Contatos</div>`;
+    box.innerHTML = grupoBtn + (contatos.length ? contatos.map(u => {
+        const nome = u.name || u.user, setor = _setorDe(u) || _grupoDe(u);
+        return `
+        <div class="msg-thread-card" onclick="msgAbrirDireta('${_esc(String(u.id))}')">
+            <div class="msg-avatar">${_esc(_initials(nome))}</div>
+            <div class="msg-thread-card-body">
+                <span class="msg-thread-card-name">${_esc(nome)}</span>
+                ${setor ? `<div class="msg-thread-card-preview">${_esc(setor)}</div>` : ''}
+            </div>
+        </div>`;
+    }).join('') : `<div class="msg-empty"><p>Nenhum contato encontrado.</p></div>`);
+}
+function _threadDireta(uid) {
+    const me = _me(); if (!me) return null;
+    return _visibleThreads().find(t => {
+        const p = (t.participants || []).map(String);
+        return !_isGrupo(t) && p.length === 2 && p.includes(me.id) && p.includes(String(uid));
+    }) || null;
+}
+function msgAbrirDireta(uid) {
+    const t = _threadDireta(uid);
+    if (t) {
+        const cards = _cardPendente ? [_cardPendente] : [];
+        _cardPendente = null;
+        _abrirExistente(t, '', cards, []);
+        return;
+    }
+    _abrirCompose('direta', [String(uid)]);
+}
+// Abre a conversa já existente levando o que estava no rascunho (texto/card/anexos).
+function _abrirExistente(t, texto, cards, anexos) {
+    _listaAba = 'conversas';
+    msgOpenThread(t._id);
+    if (!texto && !cards.length && !anexos.length) return;
+    _draft.thread = { cards: [..._draft.thread.cards, ...cards], anexos: [..._draft.thread.anexos, ...anexos] };
+    const inp = document.getElementById('msgThreadInput');
+    if (inp && texto) { inp.value = texto; _autoGrow(inp); }
+    _renderThreadDraftChips();
+}
+function msgOpenNovoGrupo() { _abrirCompose('grupo', []); }
+function _abrirCompose(modo, mentions) {
+    _draft.compose = { mentions, cards: _cardPendente ? [_cardPendente] : [], anexos: [], titulo: '', modo };
+    _cardPendente = null;
     document.getElementById('msgComposeInput').value = '';
     const tInput = document.getElementById('msgComposeTitulo');
     if (tInput) tInput.value = '';
+    const view = document.getElementById('msgViewCompose');
+    view.classList.toggle('is-direta', modo === 'direta');
+    document.getElementById('msgComposeHeader').textContent = modo === 'direta' ? _userName(mentions[0]) : 'Novo grupo';
     _renderComposeMentions();
     _renderComposeChips();
     _showView('msgViewCompose');
+    setTimeout(() => (modo === 'direta' ? document.getElementById('msgComposeInput') : tInput)?.focus(), 30);
 }
 
 async function msgSendNew() {
@@ -1268,7 +1383,15 @@ async function msgSendNew() {
     const d = _draft.compose;
     const tInput = document.getElementById('msgComposeTitulo');
     d.titulo = tInput ? tInput.value.trim() : '';
-    if (!d.mentions.length) { _toast('Selecione ao menos um usuário.', 'error'); return; }
+    if (d.modo === 'grupo') {
+        if (!d.titulo) { _toast('Dê um nome ao grupo.', 'error'); return; }
+        if (d.mentions.length < 2) { _toast('Um grupo precisa de ao menos 2 membros além de você.', 'error'); return; }
+    } else {
+        if (d.mentions.length !== 1) { _toast('Escolha um contato.', 'error'); return; }
+        d.titulo = '';
+        const ja = _threadDireta(d.mentions[0]);   // criada por outro aparelho enquanto digitava
+        if (ja) { _abrirExistente(ja, texto, d.cards, d.anexos); _toast('Conversa já existe — rascunho levado para ela. Confira e envie.', 'info'); return; }
+    }
     if (!texto && !d.cards.length && !d.anexos.length) { _toast('Escreva uma mensagem ou anexe algo.', 'error'); return; }
     if (_msgSendOnCooldown()) return;
 
@@ -1285,6 +1408,7 @@ async function msgSendNew() {
             createdAt: now,
             createdBy: { id: me.id, name: me.name },
             titulo: (_draft.compose.titulo || '').trim(),
+            tipo: d.modo === 'grupo' ? 'grupo' : 'direta',
             participants,
             lastMsgAt: now,
             lidoPor: { [me.id]: now },
@@ -1301,6 +1425,7 @@ async function msgSendNew() {
             }
         };
         await _writeThread(threadId, thread);
+        _listaAba = d.modo === 'grupo' ? 'grupos' : 'conversas';
         _activeThreadId = threadId;
         msgOpenThread(threadId);
         _toast('Mensagem enviada.', 'success');
@@ -1538,6 +1663,9 @@ function _renderMembers() {
     const souAdm = _souAdminConversa(t);
     const box = document.getElementById('msgMembersList');
     const cnt = document.getElementById('msgMembersCount');
+    // Conversa individual: aba "Adicionar" vira "Criar grupo" (como no WhatsApp)
+    const abaAdd = document.querySelector('.msg-members-tab[data-tab="add"]');
+    if (abaAdd && t) abaAdd.innerHTML = _isGrupo(t) ? '<i class="fas fa-user-plus"></i> Adicionar' : '<i class="fas fa-users"></i> Criar grupo';
     if (cnt) cnt.textContent = String((t.participants || []).length);
     if (!owner) _transferindo = false;
     const fEl = document.getElementById('msgMembersFilter');
@@ -1594,6 +1722,18 @@ function _renderMemberAddList() {
                 </div>
                 <i class="fas fa-user-plus" style="color:var(--accent)"></i>
             </div>`).join('');
+    // Conversa individual: primeiro seleciona todos os membros, depois
+    // confirma "Criar grupo" uma vez só (barra no rodapé).
+    const direta = !_isGrupo(t);
+    if (_grupoSel.thread !== _activeThreadId || !direta) _grupoSel = { thread: _activeThreadId, ids: [] };
+    const bar = document.getElementById('msgGrupoSelBar');
+    if (bar) {
+        bar.style.display = direta ? 'flex' : 'none';
+        const n = _grupoSel.ids.length;
+        document.getElementById('msgGrupoSelInfo').textContent = n ? `${n} selecionado${n > 1 ? 's' : ''}` : 'Selecione os membros do grupo';
+        bar.querySelector('button').disabled = !n;
+    }
+    if (direta) return _renderGrupoSelList(fora, q, box);
     const setores = lote('setor', 'fa-building', 'msg-avatar--setor');
     const grupos = lote('grupo', 'fa-users', 'msg-avatar--lote');
     const candidates = fora.filter(u => _normBusca(u.name || u.user).includes(q));
@@ -1612,15 +1752,102 @@ function _renderMemberAddList() {
             <i class="fas fa-user-plus" style="color:var(--accent)"></i>
         </div>`).join('');
 }
+let _grupoSel = { thread: null, ids: [] };
+function _renderGrupoSelList(fora, q, box) {
+    const sel = id => _grupoSel.ids.includes(String(id));
+    const lotes = (tipo, ic, cls) => _addLotes[tipo].map(([nome, ids], i) => [nome, ids, i])
+        .filter(([nome]) => _normBusca(nome).includes(q))
+        .map(([nome, ids, i]) => {
+            const todos = ids.every(sel);
+            return `<div class="msg-popup-item ${todos ? 'is-sel' : ''}" onclick="msgToggleGrupoSelLote('${tipo}', ${i})">
+                <div class="msg-avatar ${cls}" style="width:34px;height:34px;font-size:14px;"><i class="fas ${ic}"></i></div>
+                <div style="flex:1;min-width:0;">
+                    <div class="msg-popup-item-name">${_esc(nome)}</div>
+                    <div class="msg-popup-item-sub">${ids.length} pessoa${ids.length > 1 ? 's' : ''}</div>
+                </div>
+                <i class="fas ${todos ? 'fa-circle-check' : 'fa-circle'} msg-sel-ic"></i>
+            </div>`;
+        }).join('');
+    const setores = lotes('setor', 'fa-building', 'msg-avatar--setor');
+    const grupos = lotes('grupo', 'fa-users', 'msg-avatar--lote');
+    const cands = fora.filter(u => _normBusca(u.name || u.user).includes(q));
+    let h = '';
+    if (setores) h += `<div class="msg-popup-sec"><i class="fas fa-building"></i> Setores / unidades</div>` + setores;
+    if (grupos) h += `<div class="msg-popup-sec"><i class="fas fa-users"></i> Grupos</div>` + grupos;
+    if (cands.length) h += `<div class="msg-popup-sec"><i class="fas fa-user"></i> Usuários</div>` + cands.map(u => `
+        <div class="msg-popup-item ${sel(u.id) ? 'is-sel' : ''}" onclick="msgToggleGrupoSel('${_esc(u.id)}')">
+            <div class="msg-avatar" style="width:34px;height:34px;font-size:13px;">${_esc(_initials(u.name || u.user))}</div>
+            <div style="flex:1;min-width:0;">
+                <div class="msg-popup-item-name">${_esc(u.name || u.user)}</div>
+                ${u.cargo ? `<div class="msg-popup-item-sub">${_esc(u.cargo)}</div>` : ''}
+            </div>
+            <i class="fas ${sel(u.id) ? 'fa-circle-check' : 'fa-circle'} msg-sel-ic"></i>
+        </div>`).join('');
+    box.innerHTML = h || `<div class="msg-popup-empty">Nenhum usuário disponível.</div>`;
+}
+function msgToggleGrupoSel(id) {
+    id = String(id);
+    const i = _grupoSel.ids.indexOf(id);
+    if (i >= 0) _grupoSel.ids.splice(i, 1); else _grupoSel.ids.push(id);
+    _renderMemberAddList();
+}
+function msgToggleGrupoSelLote(tipo, idx) {
+    const lote = (_addLotes[tipo] || [])[idx]; if (!lote) return;
+    const ids = lote[1].map(String), todos = ids.every(id => _grupoSel.ids.includes(id));
+    _grupoSel.ids = todos ? _grupoSel.ids.filter(id => !ids.includes(id)) : [...new Set([..._grupoSel.ids, ...ids])];
+    _renderMemberAddList();
+}
+async function msgCriarGrupoSel() {
+    const t = _threads[_activeThreadId], me = _me();
+    if (!t || !me) return;
+    const novos = _grupoSel.ids.filter(id => !(t.participants || []).some(p => String(p) === id));
+    if (!novos.length) { _toast('Selecione ao menos uma pessoa.', 'error'); return; }
+    const extra = await _confirmarVirarGrupo(t, novos);
+    if (!extra) return;
+    const threadId = _activeThreadId;
+    const parts = Array.from(new Set([...(t.participants || []).map(String), ...novos]));
+    try {
+        await _updateThread(threadId, { participants: parts, ...extra });
+        await _postVirouGrupo(threadId, extra);
+        await _postSystem(threadId, `${me.name} adicionou ${novos.map(_userName).join(', ')} à conversa.`);
+        _grupoSel = { thread: null, ids: [] };
+        _toast('Grupo criado.', 'success');
+        msgMembersTab('lista');
+        _renderMembers();
+        _renderMemberAddList();
+    } catch (e) { _toast('Erro ao criar grupo: ' + (e.message || e), 'error'); }
+}
+// Adicionar gente numa conversa individual a transforma em grupo (como no
+// WhatsApp): confirma, pede o nome do grupo e devolve o patch extra
+// ({ tipo, titulo }). null = cancelado. Em grupo já existente: {}.
+async function _confirmarVirarGrupo(t, novosIds) {
+    if (_isGrupo(t)) return {};
+    const nomes = novosIds.map(_userName).join(', ');
+    const ok = await _msgConfirm({ title: 'Transformar em grupo?', icon: 'fa-users', confirmLabel: 'Criar grupo',
+        text: `Adicionar ${nomes} transforma esta conversa em um grupo. Todos os membros verão o histórico desta conversa.` });
+    if (!ok) return null;
+    const sugestao = (t.titulo || '').trim() || [_threadTitle(t), ...novosIds.map(_userName)].map(n => String(n).split(' ')[0]).join(', ');
+    const titulo = await _msgPrompt({ title: 'Nome do grupo', text: 'Defina um nome para o novo grupo.', icon: 'fa-heading', value: sugestao, placeholder: 'Nome do grupo...', confirmLabel: 'Criar grupo' });
+    if (titulo == null) return null;
+    if (!String(titulo).trim()) { _toast('Dê um nome ao grupo.', 'error'); return null; }
+    return { tipo: 'grupo', titulo: String(titulo).trim().slice(0, 60) };
+}
+async function _postVirouGrupo(threadId, extra) {
+    const me = _me();
+    if (extra && extra.tipo && me) await _postSystem(threadId, `${me.name} transformou a conversa no grupo "${extra.titulo}".`);
+}
 async function msgAddMember(userId) {
     const t = _threads[_activeThreadId];
     const me = _me();
     if (!t || !me) return;
     if ((t.participants || []).some(p => String(p) === String(userId))) return;
     const threadId = _activeThreadId;
+    const extra = await _confirmarVirarGrupo(t, [String(userId)]);
+    if (!extra) return;
     const newParts = Array.from(new Set([...(t.participants || []).map(String), String(userId)]));
     try {
-        await _updateThread(threadId, { participants: newParts });
+        await _updateThread(threadId, { participants: newParts, ...extra });
+        await _postVirouGrupo(threadId, extra);
         await _postSystem(threadId, `${me.name} adicionou ${_userName(userId)} à conversa.`);
         _renderMembers();
         _renderMemberAddList();
@@ -1638,10 +1865,13 @@ async function msgAddMemberLote(tipo, idx) {
     const ok = await _msgConfirm({ title: 'Adicionar em lote', icon: 'fa-user-plus', confirmLabel: 'Adicionar',
         text: `Adicionar ${novos.length} pessoa${novos.length > 1 ? 's' : ''} ${de} "${nome}" à conversa?` });
     if (!ok) return;
+    const extra = await _confirmarVirarGrupo(t, novos.map(String));
+    if (!extra) return;
     const threadId = _activeThreadId;
     const newParts = Array.from(new Set([...(t.participants || []).map(String), ...novos.map(String)]));
     try {
-        await _updateThread(threadId, { participants: newParts });
+        await _updateThread(threadId, { participants: newParts, ...extra });
+        await _postVirouGrupo(threadId, extra);
         await _postSystem(threadId, `${me.name} adicionou ${novos.length} pessoa${novos.length > 1 ? 's' : ''} ${de} "${nome}": ${novos.map(_userName).join(', ')}.`);
         _toast(`${novos.length} pessoa${novos.length > 1 ? 's' : ''} adicionada${novos.length > 1 ? 's' : ''}.`, 'success');
         _renderMembers();
@@ -1779,7 +2009,7 @@ function msgToggleMention(id) {
     if (i >= 0) _mentionSel.splice(i, 1); else _mentionSel.push(id);
     _renderMentionList();
 }
-function msgConfirmMentions() {
+async function msgConfirmMentions() {
     if (_mentionTarget === 'compose') {
         _draft.compose.mentions = _mentionSel.slice();
         _renderComposeMentions();
@@ -1791,8 +2021,12 @@ function msgConfirmMentions() {
             const add = _mentionSel.filter(id => !(t.participants || []).some(p => String(p) === String(id)));
             if (add.length) {
                 const threadId = _activeThreadId;
+                _closePopup('msgMentionPopup');
+                const extra = await _confirmarVirarGrupo(t, add.map(String));
+                if (!extra) return;   // cancelou: não adiciona nem marca
                 const parts = Array.from(new Set([...(t.participants || []), ...add.map(String)]));
-                _updateThread(threadId, { participants: parts })
+                _updateThread(threadId, { participants: parts, ...extra })
+                    .then(() => _postVirouGrupo(threadId, extra))
                     .then(() => _postSystem(threadId, `${me.name} adicionou ${add.map(_userName).join(', ')} à conversa.`))
                     .catch(() => {});
             }
@@ -1928,13 +2162,14 @@ function _renderCardList() {
         </div>`).join('');
 }
 // Abre o chat já com um card vinculado no rascunho de nova conversa (usado por Reuniões)
+// O card fica pendente até escolher contato/grupo (_abrirCompose recria o rascunho).
+let _cardPendente = null;
 function msgComposeWithCard(card) {
     if (!card) return;
     msgOpenDrawer();
     msgOpenComposer();
-    if (!_draft.compose.cards.some(c => c.area === card.area && String(c.id) === String(card.id))) _draft.compose.cards.push(card);
-    _renderComposeChips();
-    _toast('Selecione os destinatários e envie.', 'info');
+    _cardPendente = card;
+    _toast('Escolha o contato ou crie um grupo.', 'info');
 }
 function msgPickCard(area, id) {
     const src = _AREA_SOURCES.find(a => a.key === area);
@@ -2348,6 +2583,8 @@ document.addEventListener('keydown', (e) => {
 Object.assign(window, {
     msgToggleDrawer, msgOpenDrawer, msgCloseDrawer, msgBackToList,
     msgOpenComposer, msgSendNew, msgSendReply,
+    msgSetListaAba, msgAbrirDireta, msgOpenNovoGrupo, _renderNovaLista,
+    msgToggleGrupoSel, msgToggleGrupoSelLote, msgCriarGrupoSel,
     msgOpenThread, msgLeaveThread, msgDeleteThread,
     msgOpenMutePopover, msgCloseMutePopover, msgPickMute,
     msgOpenSeenPopover, msgCloseSeenPopover,

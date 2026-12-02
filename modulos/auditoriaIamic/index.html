@@ -112,7 +112,7 @@
 <link rel="stylesheet" href="css/darkmode.css">
 <link rel="stylesheet" href="css/calendar.css">
 <link rel="stylesheet" href="css/rnc.css">
-<link rel="stylesheet" href="css/messages.css">
+<link rel="stylesheet" href="css/messages.css?v=20261202e">
 <link rel="stylesheet" href="css/reunioes.css">
 <link rel="stylesheet" href="css/perf-base.css">
 <link rel="stylesheet" href="css/perfmode.css">
@@ -367,6 +367,10 @@
 
             <!-- LISTA DE CONVERSAS -->
             <section class="msg-view" id="msgViewList">
+                <div class="msg-subtabs" id="msgSubTabs">
+                    <button type="button" class="msg-subtab" data-aba="grupos" onclick="msgSetListaAba('grupos')"><i class="fas fa-users"></i> Grupos <span class="msg-subtab-badge"></span></button>
+                    <button type="button" class="msg-subtab" data-aba="conversas" onclick="msgSetListaAba('conversas')"><i class="fas fa-user"></i> Conversas <span class="msg-subtab-badge"></span></button>
+                </div>
                 <div class="msg-thread-list" id="msgThreadList"></div>
             </section>
 
@@ -414,6 +418,23 @@
                 </div>
             </section>
 
+            <!-- NOVA CONVERSA: escolher contato ou criar grupo (estilo WhatsApp) -->
+            <section class="msg-view" id="msgViewNew" style="display:none;">
+                <div class="msg-thread-topbar">
+                    <button class="msg-icon-btn" onclick="msgBackToList()" title="Voltar">
+                        <i class="fas fa-arrow-left"></i>
+                    </button>
+                    <div class="msg-thread-topbar-info">
+                        <span class="msg-thread-topbar-title">Nova conversa</span>
+                    </div>
+                </div>
+                <div class="msg-new-search">
+                    <i class="fas fa-magnifying-glass"></i>
+                    <input type="text" id="msgNewSearch" placeholder="Pesquisar nome..." oninput="_renderNovaLista()">
+                </div>
+                <div class="msg-thread-list" id="msgNewList"></div>
+            </section>
+
             <!-- COMPOSER DE NOVA MENSAGEM -->
             <section class="msg-view msg-view--compose" id="msgViewCompose" style="display:none;">
                 <div class="msg-thread-topbar">
@@ -421,15 +442,15 @@
                         <i class="fas fa-arrow-left"></i>
                     </button>
                     <div class="msg-thread-topbar-info">
-                        <span class="msg-thread-topbar-title">Nova mensagem</span>
+                        <span class="msg-thread-topbar-title" id="msgComposeHeader">Nova mensagem</span>
                     </div>
                 </div>
                 <div class="msg-compose-body">
-                    <label class="msg-field-label"><i class="fas fa-heading"></i> Título <span style="font-weight:400;text-transform:none;color:var(--text-muted)">(opcional)</span></label>
-                    <input type="text" class="msg-popup-search" id="msgComposeTitulo" placeholder="Nome da conversa..." style="margin:0;">
+                    <label class="msg-field-label msg-only-grupo"><i class="fas fa-heading"></i> Nome do grupo</label>
+                    <input type="text" class="msg-popup-search msg-only-grupo" id="msgComposeTitulo" placeholder="Nome do grupo..." maxlength="60" style="margin:0;">
 
-                    <label class="msg-field-label"><i class="fas fa-at"></i> Para</label>
-                    <div class="msg-mention-box" id="msgComposeMentions" onclick="msgOpenMentionPicker('compose')">
+                    <label class="msg-field-label msg-only-grupo"><i class="fas fa-users"></i> Membros <span style="font-weight:400;text-transform:none;color:var(--text-muted)">(mínimo 2)</span></label>
+                    <div class="msg-mention-box msg-only-grupo" id="msgComposeMentions" onclick="msgOpenMentionPicker('compose')">
                         <span class="msg-mention-placeholder">Selecione usuários...</span>
                     </div>
 
@@ -518,6 +539,10 @@
             <div class="msg-members-body" data-tab="add" style="display:none;">
                 <input type="text" class="msg-popup-search" id="msgMemberSearch" placeholder="Buscar usuário..." oninput="msgRenderMemberAddList()">
                 <div class="msg-popup-list" id="msgMemberAddList"></div>
+                <div class="msg-grupo-sel-bar" id="msgGrupoSelBar" style="display:none;">
+                    <span id="msgGrupoSelInfo"></span>
+                    <button type="button" class="msg-btn-primary" onclick="msgCriarGrupoSel()"><i class="fas fa-users"></i> Criar grupo</button>
+                </div>
             </div>
             <div class="msg-members-body" data-tab="lista">
             <input type="text" class="msg-popup-search" id="msgMembersFilter" placeholder="Buscar participante..." oninput="msgRenderMembers()">
@@ -3704,7 +3729,7 @@
 <script defer src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <script defer src="script/ocorrencias-dashboard.js"></script>
-<script defer src="script/messages.js"></script>
+<script defer src="script/messages.js?v=20261202e"></script>
 <script defer src="script/reunioes.js"></script>
 <script defer src="script/perf-base.js"></script>
 <script defer src="script/dados-sessao.js"></script>

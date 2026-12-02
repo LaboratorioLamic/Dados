@@ -1066,3 +1066,48 @@ body.dark-mode .msg-reacoes { background: #16223a; border-color: #223354; }
 body.dark-mode .msg-ctx, body.dark-mode .msg-dm { background: #0f172a; border-color: #1e293b; }
 body.dark-mode .msg-ctx-it { color: #e2e8f0; }
 body.dark-mode .msg-ctx-it:hover { background: #1e293b; }
+
+/* ---------- Subabas Grupos / Conversas ---------- */
+.msg-subtabs { display: flex; gap: 6px; padding: 10px 10px 0; }
+.msg-subtab {
+    flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    height: 34px; border: 1px solid var(--border); border-radius: var(--r-full);
+    background: var(--surface); color: var(--text-muted); font: inherit; font-size: 13px; font-weight: 600;
+    cursor: pointer; transition: background var(--t-fast), color var(--t-fast), border-color var(--t-fast);
+}
+.msg-subtab:hover { background: var(--surface-hover); }
+.msg-subtab.active { background: var(--grad-accent); border-color: transparent; color: #fff; }
+.msg-subtab-badge:empty { display: none; }
+.msg-subtab-badge {
+    min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px;
+    background: #ef4444; color: #fff; font-size: 11px; line-height: 18px; text-align: center;
+}
+/* aba com não lidas (não selecionada) muda de cor */
+.msg-subtab.has-unread:not(.active) { background: rgba(34,197,94,.12); border-color: rgba(34,197,94,.55); color: #15803d; }
+.msg-subtab.has-mention:not(.active) { background: rgba(245,158,11,.14); border-color: rgba(245,158,11,.6); color: #b45309; }
+.msg-subtab.active .msg-subtab-badge { background: #fff; color: #ef4444; }
+
+/* ---------- Nova conversa (contatos) ---------- */
+.msg-new-search { display: flex; align-items: center; gap: 8px; margin: 10px 10px 0; padding: 0 12px; height: 38px; border: 1px solid var(--border); border-radius: var(--r-full); background: var(--surface); color: var(--text-muted); }
+.msg-new-search input { flex: 1; border: 0; outline: 0; background: transparent; font: inherit; font-size: 13px; color: var(--text); }
+.msg-new-grupo { align-items: center; }
+.msg-new-grupo .msg-thread-card-name { font-weight: 700; }
+.msg-avatar--grupo { background: #22c55e; }
+.msg-new-sep { padding: 10px 14px 4px; font-size: 11px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--text-muted); }
+#msgNewList .msg-thread-card { align-items: center; }
+
+/* Conversa individual: sem nome nem seleção de membros */
+#msgViewCompose.is-direta .msg-only-grupo { display: none; }
+
+/* Criar grupo a partir de conversa individual: seleção múltipla + barra */
+.msg-sel-ic { color: var(--border); font-size: 18px; }
+.msg-popup-item.is-sel { background: rgba(37,99,235,.08); }
+.msg-popup-item.is-sel .msg-sel-ic { color: var(--accent); }
+.msg-grupo-sel-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 16px; border-top: 1px solid var(--border); font-size: 13px; color: var(--text-muted); }
+.msg-grupo-sel-bar .msg-btn-primary:disabled { opacity: .5; cursor: not-allowed; }
+
+/* Aba adicionar/criar grupo: só a lista rola; busca e rodapé ficam fixos */
+.msg-members-body[data-tab="add"] { display: flex; flex-direction: column; overflow: hidden; }
+.msg-members-body[data-tab="add"][style*="display: none"], .msg-members-body[data-tab="add"][style*="display:none"] { display: none; }
+.msg-members-body[data-tab="add"] .msg-popup-list { flex: 1; min-height: 0; overflow-y: auto; }
+.msg-members-body[data-tab="add"] .msg-popup-search, .msg-grupo-sel-bar { flex-shrink: 0; }
