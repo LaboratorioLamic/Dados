@@ -179,6 +179,7 @@ let _otFormId        = null; // null = nova OT, string = editar
 let _otFromAtivoView = false; // true quando form foi aberto via otOpenFormForAtivo
 let _otViewId    = null; // OT aberta na view
 let _otSubTemp   = [];   // subtarefas em edição
+let _otFormAnexos = [];   // anexos da OT em edição (aba Anexos do formulário)
 let _otFormOrig  = null; // cópia da OT quando o formulário foi aberto
 let _otSalvando  = false;
 let _otAtivoIdx  = null; // ativo principal do form (= _otAtivoIdxs[0])
@@ -1457,6 +1458,10 @@ function otOpenForm(id) {
   // Subtarefas
   _otFormOrig = o ? _otCopia(o) : null;
   _otSubTemp = o?.subtarefas ? JSON.parse(JSON.stringify(o.subtarefas)) : [];
+  _otFormAnexos = o?.anexos ? JSON.parse(JSON.stringify(o.anexos)) : [];
+  if (typeof _clearUploadFile === 'function') _clearUploadFile('ot-form');
+  const _otAnxTit = document.getElementById('ot-form-upload-title'); if (_otAnxTit) _otAnxTit.value = '';
+  _otRenderFormAnexos();
 
   // Catalogs selects — populados ANTES de setar os valores dos campos de falha
   _otPopulateCatalogSelects();
@@ -1840,6 +1845,8 @@ function otLoadSubTemplate() {
 // ── SALVAR OT ─────────────────────────────────────────────────
 async function otSaveForm() {
   if (_otSalvando) return;
+  if (typeof _uploadsInProgress !== 'undefined' && _uploadsInProgress['ot-form']) { showToast('Aguarde o término do envio do arquivo.', 'info'); otSwitchFormTab('anexos'); return; }
+  if (typeof _uploadQueues !== 'undefined' && _uploadQueues['ot-form']?.file) { showToast('Envie o arquivo selecionado antes de salvar.', 'error'); otSwitchFormTab('anexos'); return; }
   const titulo = document.getElementById('ot-f-titulo')?.value.trim();
   if (!titulo) { showToast('Informe o título da OT.', 'error'); otSwitchFormTab('dados'); return; }
   const tipo = document.getElementById('ot-f-tipo')?.value;
@@ -1907,6 +1914,7 @@ async function otSaveForm() {
       metodoDetec: ativoFalhou ? (document.getElementById('ot-f-deteccao')?.value   || '') : '',
       tipoDano:    ativoFalhou ? (document.getElementById('ot-f-dano')?.value        || '') : '',
       subtarefas:  _otSubTemp.slice(),
+      anexos:      _otFormAnexos.slice(),
       atualizadoEm: now,
     };
     // Só o que foi mexido neste formulário: o resto fica como está agora (outra pessoa pode ter alterado)
@@ -1953,6 +1961,7 @@ async function otSaveForm() {
       metodoDetec: ativoFalhou ? (document.getElementById('ot-f-deteccao')?.value   || '') : '',
       tipoDano:    ativoFalhou ? (document.getElementById('ot-f-dano')?.value        || '') : '',
       subtarefas:  _otSubTemp.slice(),
+      anexos:      _otFormAnexos.slice(),
       motivoCancelamento: '',
       dataConclusao: '',
       dataAbertura: now.split('T')[0],
@@ -2122,6 +2131,12 @@ function _otRenderView(o) {
 ${o.descricao ? `<div class="detail-note" style="margin-bottom:16px;">
   <div class="detail-label" style="margin-bottom:6px;">Descrição</div>
   <div style="font-size:13px;color:var(--text-primary);line-height:1.6;">${_escHtml(o.descricao)}</div>
+</div>` : ''}
+${o.anexos?.length ? `<div class="detail-note" style="margin-bottom:16px;">
+  <div class="detail-label" style="margin-bottom:6px;">Anexos (${o.anexos.length})</div>
+  <div class="ot-pub-anexos">${o.anexos.map(a => `<a class="ot-pub-anexo-chip" href="${a.url}" target="_blank" rel="noopener">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48"/></svg>
+    ${_escHtml(a.titulo)}</a>`).join('')}</div>
 </div>` : ''}
 ${o.ativoFalhou && o.tipo === 'corretiva' ? `
 <div class="form-section-title" style="margin-bottom:12px;">
@@ -2907,6 +2922,33 @@ function _otExtendUpload() {
   _uploadQueues['ot-pub']     = { file: null, dataUrl: null };
   _SAVE_BTN_IDS['ot-pub']    = 'btn-ot-confirmar-pub';
   _uploadsInProgress['ot-pub'] = false;
+  _uploadQueues['ot-form']     = { file: null, dataUrl: null };
+  _SAVE_BTN_IDS['ot-form']     = 'btn-ot-form-save';
+  _uploadsInProgress['ot-form'] = false;
+}
+
+// ── ANEXOS DO FORMULÁRIO DA OT ────────────────────────────────
+function _otRenderFormAnexos() {
+  const badge = document.querySelector('#modal-ot-form .ot-modal-tab-btn[data-tab="anexos"] .ot-modal-tab-badge');
+  if (badge) badge.textContent = _otFormAnexos.length;
+  const list = document.getElementById('ot-form-anexo-list');
+  if (!list) return;
+  list.innerHTML = _otFormAnexos.length ? _otFormAnexos.map((a, i) => `
+    <div class="anexo-item">
+      <a href="${a.url}" target="_blank" rel="noopener" style="color:var(--cyan);display:flex;align-items:center;gap:5px;text-decoration:none;font-size:12.5px;font-weight:500;flex:1;min-width:0;">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:14px;height:14px;flex-shrink:0;"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+        <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${_escHtml(a.titulo)}</span>
+      </a>
+      <button class="anexo-del" title="Remover" onclick="otRemoveFormAnexo(${i})">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" style="width:11px;height:11px;"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>`).join('') : '<div style="font-size:12.5px;color:var(--text-muted);margin-top:6px;">Nenhum anexo.</div>';
+}
+function otAddFormAnexo(anexo) { _otFormAnexos.push(anexo); _otRenderFormAnexos(); }
+function otRemoveFormAnexo(i) { _otFormAnexos.splice(i, 1); _otRenderFormAnexos(); }
+function _otFormUploadPrefixo() {
+  const o = _otFormId ? otState.ordens.find(x => x.id === _otFormId) : null;
+  return o ? o.numero : 'OT';
 }
 
 function _otGetUploadPrefixo() {
@@ -2954,7 +2996,7 @@ function _otInjectModals() {
   document.body.appendChild(div);
   // Bind upload zone após injeção
   setTimeout(() => {
-    if (typeof initUploadZone === 'function') initUploadZone('ot-pub');
+    if (typeof initUploadZone === 'function') { initUploadZone('ot-pub'); initUploadZone('ot-form'); }
   }, 100);
 }
 
@@ -2979,6 +3021,11 @@ function _otModalsHTML() {
       <button class="ot-modal-tab-btn" data-tab="subtarefas" onclick="otSwitchFormTab('subtarefas')">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/></svg>
         Subtarefas
+        <span class="ot-modal-tab-badge">0</span>
+      </button>
+      <button class="ot-modal-tab-btn" data-tab="anexos" onclick="otSwitchFormTab('anexos')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48"/></svg>
+        Anexos
         <span class="ot-modal-tab-badge">0</span>
       </button>
     </div>
@@ -3167,6 +3214,29 @@ function _otModalsHTML() {
             Exige comentário ao concluir
           </label>
         </div>
+      </div>
+
+      <!-- ABA ANEXOS -->
+      <div class="ot-modal-tab-panel" data-tab="anexos" style="padding:24px 28px;">
+        <div class="form-section-title" style="margin-bottom:14px;">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48"/></svg>
+          Anexos da OT
+        </div>
+        <div style="display:flex;gap:8px;margin-bottom:8px;align-items:center;">
+          <input type="text" id="ot-form-upload-title" class="field-input" placeholder="Nome do arquivo (ex.: laudo, orçamento)" style="flex:1;">
+          <button id="ot-form-upload-btn" class="btn btn-primary" style="flex-shrink:0;" title="Fazer upload"
+            onclick="doUploadAnexo('ot-form', a => otAddFormAnexo(a), () => _otFormUploadPrefixo())">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" style="width:14px;height:14px;"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            Enviar
+          </button>
+        </div>
+        <div id="ot-form-upload-zone" class="upload-drop-zone" title="Clique ou arraste um arquivo PDF ou imagem">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" style="width:28px;height:28px;opacity:.45;"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+          <div class="upload-drop-text"><strong>Clique ou arraste o arquivo</strong><br><span>PDF ou imagem</span></div>
+          <input type="file" id="ot-form-file-input" accept=".pdf,.jpg,.jpeg,.png,.gif,.webp,.svg" style="display:none;">
+        </div>
+        <div id="ot-form-file-preview" style="display:none;margin-top:6px;"></div>
+        <div id="ot-form-anexo-list" style="margin-top:8px;"></div>
       </div>
     </div>
     <div class="drawer-footer">
