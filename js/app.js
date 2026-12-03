@@ -58,6 +58,7 @@
     { id: 'unilamic', nome: 'UniLAMIC', icone: 'fas fa-graduation-cap', perms: [['unilamic.gerenciar', 'Abrir as configurações do UniLAMIC (cursos, relatórios, alunos)']] },
     { id: 'feriados', nome: 'Feriados', icone: 'fas fa-calendar-xmark', perms: [['feriados.gerenciar', 'Cadastrar feriados (valem para o portal, agendas e Temperatura)']] },
     { id: 'temperatura', nome: 'Temperatura', icone: 'fas fa-temperature-half', perms: [['temperatura.ver', 'Ver a aba Temperatura (Manutenção)'], ['temperatura.lancar', 'Lançar e editar leituras'], ['temperatura.exportar', 'Exportar leituras (planilha)'], ['temperatura.importar', 'Importar leituras de planilha'], ['temperatura.configurar', 'Cadastrar equipamentos e gerar acessos por unidade']] },
+    { id: 'canal', nome: 'Canal do Cliente', icone: 'fas fa-headset', perms: [['canal.ver', 'Ver o Canal do Cliente (dashboard e Meta)'], ['canal.dados', 'Enviar planilhas, apagar meses e lançar números do WhatsApp'], ['canal.metas', 'Alterar metas do Canal do Cliente'], ['canal.backup', 'Backup e restauração do Canal do Cliente']] },
     { id: 'auditoria', nome: 'Auditoria', icone: 'fas fa-clipboard-list', perms: [['auditoria.ver', 'Ver log de auditoria']] },
   ];
   const PERMISSOES = CATEGORIAS.flatMap((c) => c.perms);
@@ -65,7 +66,7 @@
   // Os módulos vivem em modulos/ (editados ali mesmo e publicados no GitHub Pages do Dados).
   // Links gravados como seeds/{repo}/ (formato antigo) ou laboratoriolamic.github.io/{repo}/ também abrem modulos/{repo}/.
   const SEEDS = ['Iamicproposta', 'Iamicvacinas', 'L2L', 'Planilhas', 'Pops', 'Protocolos', 'TabeIasIamic', 'Temperatura', 'Termos', 'Treinamentos',
-    'auditoriaIamic', 'checkguias', 'comercial', 'conveniosIamic', 'curricuIoIamic', 'docadmin', 'manutencao', 'propagandismolamic', 'respIamic', 'valor', 'wpp'];
+    'auditoriaIamic', 'Canal do cliente', 'checkguias', 'comercial', 'conveniosIamic', 'curricuIoIamic', 'docadmin', 'manutencao', 'propagandismolamic', 'respIamic', 'valor', 'wpp'];
   // nomes de repo trocam "l" por "I" maiúsculo (TabeIasIamic); compara ignorando essa troca
   const chaveRepo = (s) => String(s || '').replace(/I/g, 'l').toLowerCase();
   const repoDe = (u, soGithub = false) => {
@@ -3682,6 +3683,12 @@
     if (!mods.some((m) => m.id === REL_ID)) {
       const novo = { nome: 'Relatórios', icone: REL_ICONE, cor: 'ic-blue', ordem: 9999 };
       await ref(`modulos/${REL_ID}`).set(novo).then(() => mods.push({ id: REL_ID, ...novo })).catch((e) => toast(traduz(e)));
+    }
+    // link fixo Relatórios › Canal do Cliente (criado se faltar; quem vê é definido em Grupos)
+    const rel = mods.find((m) => m.id === REL_ID);
+    if (rel && !lista(rel.links).some((l) => repoDe(l.url) === 'Canal do cliente')) {
+      const lid = novaChave(), l = { nome: 'Canal do Cliente', url: 'modulos/Canal do cliente/index.html', icone: 'fas fa-headset', modo: 'iframe', ordem: lista(rel.links).length };
+      await ref(`modulos/${REL_ID}/links/${lid}`).set(l).then(() => { rel.links = { ...(rel.links || {}), [lid]: l }; }).catch((e) => toast(traduz(e)));
     }
     mods = mods.sort(porModulo);
     const nMov = mods.filter((m) => m.id !== REL_ID).length;   // Relatórios fica fora da reordenação

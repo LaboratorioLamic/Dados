@@ -1,0 +1,353 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Supervisão · LAMIC</title>
+<meta name="description" content="Supervisão LAMIC: acompanhamento das métricas do canal de atendimento ao cliente.">
+<link rel="icon" type="image/png" href="img/simbolo-lamic.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Rajdhani:wght@600;700&family=Sora:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+<link rel="stylesheet" href="css/relatorio.css">
+<link rel="stylesheet" href="css/painel.css">
+<link rel="stylesheet" href="css/supervisao.css">
+<link rel="stylesheet" href="css/telas.css">
+<link rel="stylesheet" href="css/modelo.css">
+<script>document.documentElement.classList.add("carregando")</script>
+</head>
+<body>
+<!-- Sem sessão do portal / sem permissão (js/login.js) -->
+<div id="auth" class="au-bloq" hidden><div><h1 id="auT"></h1><p id="auP"></p><a href="../../index.html" target="_top">Abrir o Portal do Colaborador</a></div></div>
+
+<!-- ================= SISTEMA (aparece depois do login) ================= -->
+<div id="app" hidden>
+<aside class="sidebar" id="side" aria-label="Menu principal">
+  <div class="sb-hamburger-row">
+    <div class="sb-brand-inline"><img class="sb-logo-svg" src="img/lamic-branca.png" alt="LAMIC Laboratório"></div>
+    <button type="button" class="sidebar-hamburger" id="sideToggle" title="Recolher/expandir menu" aria-label="Recolher ou expandir o menu" aria-controls="side"><svg viewBox="0 0 24 24" fill="none" width="18" height="18" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+  </div>
+  <nav class="sidebar-nav" id="sideNav"></nav>
+  <div class="sidebar-account">
+    <div class="sb-user-menu hidden" id="sbUserMenu">
+      <button type="button" class="sb-user-menu-item danger" id="uSair"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4M16 17l5-5-5-5M21 12H9" stroke="currentColor" stroke-width="2"/></svg>Voltar ao portal</button>
+    </div>
+    <button type="button" class="sidebar-user" id="sbUser" aria-haspopup="true" aria-expanded="false" aria-controls="sbUserMenu">
+      <span class="sad-avatar" id="uIni" aria-hidden="true"></span>
+      <span class="sb-user-info"><span class="sad-name" id="uNome"></span><span class="sad-role" id="uPerfil"></span></span>
+      <svg class="sb-user-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span class="ni-tip">Conta</span>
+    </button>
+  </div>
+</aside>
+<div class="side-veu" id="sideVeu" hidden></div>
+
+<div class="corpo">
+<header class="top">
+  <div class="wrap">
+    <button type="button" class="hamb" id="hamb" aria-label="Abrir menu" aria-controls="side" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+    <div class="top-tit"><h1 id="topTit">Relatório Canal do Cliente</h1><p id="phSub">WhatsApp e Instagram · canal de atendimento ao cliente</p></div>
+    <span class="stamp" id="phStamp"></span>
+  </div>
+</header>
+<div class="sx-banner" id="sxBanner" hidden><div class="wrap"></div></div>
+
+<!-- ======== TELA: DASHBOARD (Canal do Cliente) ======== -->
+<div class="view" id="view-dash" hidden>
+<nav class="nav" aria-label="Partes do relatório">
+  <div class="wrap">
+    <div class="tabs" role="tablist" id="tabs">
+      <button type="button" role="tab" id="tab-1" data-s="1" aria-selected="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 13h6V4H4zM14 20h6v-9h-6zM4 20h6v-3H4zM14 7h6V4h-6z"/></svg>Resumo</button>
+      <button type="button" role="tab" id="tab-2" data-s="2" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5"/><circle cx="17.5" cy="9" r="2.4"/><path d="M16.5 14.6c2.6.2 4.5 2 4.5 4.9"/></svg>Atendimento e equipe</button>
+      <button type="button" role="tab" id="tab-3" data-s="3" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/></svg>Negócios</button>
+      <button type="button" role="tab" id="tab-4" data-s="4" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8.5 8.5 0 0 1-12.6 7.4L3 21l1.6-5.2A8.5 8.5 0 1 1 21 12z"/></svg>Templates e Meta</button>
+    </div>
+  </div>
+  <!-- Filtros gerais (período, atendente, fila, desfecho, canal): valem para as quatro abas (js/relatorio.js) -->
+  <div class="wrap gbar-w"><div class="gbar" id="gbar"></div></div>
+</nav>
+
+<main>
+<div class="slide" id="slide-1" role="tabpanel" aria-labelledby="tab-1">
+  <section class="sec" id="visao"><div class="wrap">
+    <div class="head">
+      <div><span class="eyebrow">Visão geral</span><h2 id="tVisao" class="tit-dest" data-info="resumo">Resumo do período</h2></div>
+    </div>
+    <div class="kpis" id="kpis"></div>
+  </div></section>
+
+  <section class="sec" id="evolucao"><div class="wrap">
+    <!-- NÚMEROS DO PERÍODO: os 4 quadros em sub-abas (js/resumo.js) e, abaixo, o gráfico
+         "Comparação entre meses", sempre à mostra (js/relatorio.js). Visual em css/modelo.css (.np-*, .qd-abas). -->
+    <div class="head np-head"><div><h2 class="np-tit">Números do período</h2></div><span class="np-src">Atendimentos</span><span class="np-src np-src-ext">WhatsApp (Meta)</span></div>
+    <div class="np-box">
+    <div id="quadros" class="quadros"></div>
+    </div>
+    <!-- vai para a sub-aba "Gráficos" dos Números do período (js/resumo.js) -->
+    <div class="evo-fixo" id="evoFixo" hidden>
+      <div class="qd-cab"><span class="blk-t" data-info="evolucao">Comparação entre meses</span><span class="qd-tag">meses do período · com um mês só, os 6 meses até ele</span></div>
+      <div class="panel"><h3 data-info="evoTotal">Total de atendimentos</h3><p class="sub">Todas as conversas do mês · linha de desempenho: verde = alta, vermelho = queda</p><div class="chart tall"><canvas id="cEvoTotal" role="img" aria-label="Total de atendimentos por mês"></canvas></div></div>
+    </div>
+    <div id="rEvo" hidden></div>
+  </div></section>
+</div>
+
+<div class="slide" id="slide-2" role="tabpanel" aria-labelledby="tab-2" hidden>
+  <span class="modo" id="modo2" hidden></span>
+  <!-- sub-abas da aba Atendimento e equipe (js/relatorio.js guarda a última aberta) -->
+  <div class="wrap"><div class="qd-abas s2-abas" role="tablist" id="s2abas" aria-label="Atendimento e equipe"><button type="button" role="tab" id="sa-equipe" aria-controls="sp-equipe" data-sa="equipe" aria-selected="false"><span><i class="fa-solid fa-chart-column" aria-hidden="true"></i> Volume</span></button><button type="button" role="tab" id="sa-satisfacao" aria-controls="sp-satisfacao" data-sa="satisfacao" aria-selected="false"><span><i class="fa-solid fa-face-smile" aria-hidden="true"></i> Pesquisas de satisfação</span></button><button type="button" role="tab" id="sa-agilidade" aria-controls="sp-agilidade" data-sa="agilidade" aria-selected="false"><span><i class="fa-solid fa-stopwatch" aria-hidden="true"></i> Tempo mediano</span></button></div></div>
+  <section class="sec" id="equipe"><div class="wrap">
+    <div class="s2-p" data-sa="equipe" role="tabpanel" id="sp-equipe" aria-labelledby="sa-equipe"><div class="qd-cab"><span class="blk-t" data-info="volume">Volume por atendente</span></div><div class="blk-c">
+    <div class="grid g2">
+      <div class="panel">
+        <div style="display:grid;gap:10px;justify-items:start;margin-bottom:16px"><div><h3 data-info="ranking">Ranking</h3><p class="sub" id="subRank" style="margin:0"></p></div>
+          <div class="seg" role="group" aria-label="Critério do ranking" id="rankCrit">
+            <button type="button" data-r="vol" aria-pressed="true">Volume</button>
+            <button type="button" data-r="nota" aria-pressed="false">Avaliação</button>
+            <button type="button" data-r="taxa" aria-pressed="false">Pesquisas</button>
+            <button type="button" data-r="tma" aria-pressed="false">Agilidade</button>
+          </div></div>
+        <div class="podium" id="podium"></div>
+        <details class="regras rank-rest" id="rankBox"><summary>Demais colocações</summary><ol class="rank-list" id="rankRest"></ol></details>
+      </div>
+      <div class="panel"><h3 id="hVol" data-info="volAt">Atendimentos por atendente</h3><p class="sub" id="sVol"></p><div class="seg" role="group" aria-label="Medida" id="volModo" hidden><button type="button" data-vm="qtd" aria-pressed="true">Quantidade</button><button type="button" data-vm="pct" aria-pressed="false">% da equipe</button></div><div class="chart tall"><canvas id="cVol" role="img" aria-label="Atendimentos por atendente"></canvas></div></div>
+    </div>
+    <details class="blk blk-sub" data-blk="desemp"><summary><span class="blk-t" data-info="desempInd">Desempenho individual</span><span class="blk-oc" aria-hidden="true"></span></summary><div class="blk-c"><p class="sub" id="sAtTbl"></p><div class="tbl" id="tAt"></div></div></details>
+    <div id="rAt" hidden></div>
+    </div></div>
+  </div></section>
+  <section class="sec" id="satisfacao"><div class="wrap">
+    <div class="s2-p" data-sa="satisfacao" role="tabpanel" id="sp-satisfacao" aria-labelledby="sa-satisfacao"><div class="qd-cab"><span class="blk-t" data-info="satisf">Pesquisas de satisfação por atendente</span></div><div class="blk-c">
+      <div class="ctrls blk-f">
+        <div class="seg" role="group" aria-label="Como medir" id="pesqModo">
+          <button type="button" data-v="ind" aria-pressed="true">% individual</button>
+          <button type="button" data-v="ger" aria-pressed="false">% em relação ao geral</button>
+        </div>
+        <span class="sim-tag" data-tip="Estes campos servem para testar outro valor de meta. Valem só nesta tela e voltam à meta oficial ao recarregar. A meta oficial, que vale para todos, fica em Configurações › Metas">Simular meta</span>
+        <label class="sel" for="metaPesqG" data-tip="Simulação · vale para o quadro Enviadas, respondidas e não respondidas">Geral (%) <input type="number" id="metaPesqG" step="1" min="0" max="100"></label>
+        <label class="sel" for="metaPesq" data-tip="Simulação · vale para o quadro Pesquisas respondidas (%)">Individual (%) <input type="number" id="metaPesq" step="1" min="0" max="100"></label>
+        <label class="sel" for="metaNota" data-tip="Simulação · vale para o quadro Avaliação média">Nota <input type="number" id="metaNota" step="0.05" min="1" max="5"></label>
+      </div>
+    <div class="kpis" id="kpiPesq"></div>
+    <!-- cada gráfico é um bloco: cabeçalho, gráfico e, embaixo, a tabela dos mesmos dados (recolhível) -->
+    <div class="grid g1">
+      <details class="blk blk-sub" data-blk="pesqEnv" open><summary><span class="blk-t" data-info="pesqEnv">Enviadas, respondidas e não respondidas</span><span class="blk-oc" aria-hidden="true"></span></summary><div class="blk-c"><p class="sub" id="sPesqTbl"></p><div class="chart tall"><canvas id="cEnv" role="img" aria-label="Pesquisas enviadas, respondidas e não respondidas por atendente"></canvas></div>
+        <details class="blk-tab" data-blk="pesqEnvT" open><summary><span class="blk-t" data-info="tabDados">Dados em tabela</span><span class="blk-oc" aria-hidden="true"></span></summary><div class="tbl" id="tPesq"></div></details></div></details>
+      <details class="blk blk-sub" data-blk="pesqPct" open><summary><span class="blk-t" data-info="pesqPct"><span id="hPesq">Pesquisas respondidas (%)</span></span><span class="blk-oc" aria-hidden="true"></span></summary><div class="blk-c"><p class="sub" id="sPesq"></p><div class="chart tall"><canvas id="cPesq" role="img" aria-label="Pesquisas respondidas por atendente"></canvas></div>
+        <details class="blk-tab" data-blk="pesqPctT" open><summary><span class="blk-t" data-info="tabDados">Dados em tabela</span><span class="blk-oc" aria-hidden="true"></span></summary><div class="tbl" id="tPesqM"></div></details></div></details>
+      <details class="blk blk-sub" data-blk="notaAt" open><summary><span class="blk-t" data-info="notaAt"><span id="hNota">Avaliação média por atendente</span></span><span class="blk-oc" aria-hidden="true"></span></summary><div class="blk-c"><p class="sub" id="sNota"></p><div class="chart tall"><canvas id="cNota" role="img" aria-label="Avaliação média por atendente"></canvas></div>
+        <details class="blk-tab" data-blk="notaAtT" open><summary><span class="blk-t" data-info="tabDados">Dados em tabela</span><span class="blk-oc" aria-hidden="true"></span></summary><div class="tbl" id="tNotaM"></div></details></div></details>
+    </div>
+    <div class="reading" id="rPesq" hidden></div>
+    </div></div>
+  </div></section>
+  <section class="sec" id="agilidade"><div class="wrap">
+    <div class="s2-p" data-sa="agilidade" role="tabpanel" id="sp-agilidade" aria-labelledby="sa-agilidade"><div class="qd-cab"><span class="blk-t" data-info="tma">Tempo mediano de atendimento</span></div><div class="blk-c">
+      <div class="ctrls blk-f"><span class="sub blk-f-txt">Mediana do tempo entre a abertura e o fechamento · todos os atendimentos com atendente entram</span><span class="sim-tag" data-tip="Este campo serve para testar outro valor de meta. Vale só nesta tela e volta à meta oficial ao recarregar. A meta oficial, que vale para todos, fica em Configurações › Metas">Simular meta</span><label class="sel" for="metaTma" data-tip="Simulação · vale para os dois quadros de tempo mediano">Tempo mediano (min) <input type="number" id="metaTma" step="1" min="1" max="600"></label></div>
+    <div class="grid g1">
+      <details class="blk blk-sub" data-blk="tmaAt" open><summary><span class="blk-t" data-info="tmaAt"><span id="hTma">Tempo mediano por atendente (min)</span></span><span class="blk-oc" aria-hidden="true"></span></summary><div class="blk-c"><p class="sub" id="sTma"></p><div class="chart tall"><canvas id="cTma" role="img" aria-label="Tempo mediano por atendente"></canvas></div>
+        <details class="blk-tab" data-blk="tmaAtT" open><summary><span class="blk-t" data-info="tabDados">Dados em tabela</span><span class="blk-oc" aria-hidden="true"></span></summary><div class="tbl" id="tTma"></div></details></div></details>
+      <details class="blk blk-sub" data-blk="tmaEq" open><summary><span class="blk-t" data-info="tmaEq">Tempo mediano da equipe (min)</span><span class="blk-oc" aria-hidden="true"></span></summary><div class="blk-c"><p class="sub">Meses escolhidos · desempenho: verde = tempo caiu, vermelho = subiu · pontilhada vermelha = meta</p><div class="chart tall"><canvas id="cTmaEq" role="img" aria-label="Tempo mediano da equipe por mês"></canvas></div>
+        <details class="blk-tab" data-blk="tmaEqT" open><summary><span class="blk-t" data-info="tabDados">Dados em tabela</span><span class="blk-oc" aria-hidden="true"></span></summary><div class="tbl" id="tTmaEq"></div></details></div></details>
+    </div>
+    <div class="reading" id="rTma"></div>
+    </div></div>
+  </div></section>
+</div>
+
+<div class="slide" id="slide-3" role="tabpanel" aria-labelledby="tab-3" hidden>
+  <span class="modo" id="modo3" hidden></span>
+  <section class="sec" id="demanda"><div class="wrap">
+    <div class="head"><div><span class="eyebrow">Demanda</span><h2 class="tit-dest" data-info="demanda">Por que buscam a LAMIC</h2></div></div>
+    <div class="spot" id="spot"></div>
+    <div class="grid g2" style="margin-top:20px">
+      <div class="panel"><h3 data-info="opcoes">Opções escolhidas</h3><p class="sub" id="sFila"></p><div class="chart tall"><canvas id="cFila" role="img" aria-label="Atendimentos por opção do menu"></canvas></div></div>
+      <div class="panel"><h3 data-info="opcaoMes">Gráfico de opções</h3><p class="sub">Escolha a opção</p><div class="cas-linha"><div class="opt-w" id="optW"></div></div><div class="chart tall"><canvas id="cRes" role="img" aria-label="Acessar resultados por mês"></canvas></div></div>
+    </div>
+    <div class="reading" id="rFila"></div>
+  </div></section>
+  <section class="sec" id="dias"><div class="wrap">
+    <details class="blk" data-blk="dias" open><summary><span class="blk-t" data-info="dias">Atendimentos por dia da semana</span><span class="blk-oc" aria-hidden="true"></span></summary><div class="blk-c">
+      <div class="chart"><canvas id="cDia" role="img" aria-label="Atendimentos por dia da semana"></canvas></div>
+      <div class="reading" id="rDia"></div>
+    </div></details>
+  </div></section>
+  <section class="sec" id="horas"><div class="wrap">
+    <details class="blk" data-blk="heat" open><summary><span class="blk-t" data-info="heat">Mapa de calor por hora do dia</span><span class="blk-oc" aria-hidden="true"></span></summary><div class="blk-c">
+      <div class="heat"><div id="heat"></div></div>
+      <div class="legend" id="heatLeg"></div>
+      <div class="reading" id="rHeat"></div>
+    </div></details>
+  </div></section>
+  <section class="sec" id="canais"><div class="wrap">
+    <details class="blk" data-blk="canais" open><summary><span class="blk-t" data-info="canais">Volume por canal</span><span class="blk-oc" aria-hidden="true"></span></summary><div class="blk-c">
+    <div class="grid g2">
+      <div class="panel"><h3 data-info="canalW">WhatsApp por mês</h3><p class="sub">Meses escolhidos · verde = alta, vermelho = queda</p><div class="chart"><canvas id="cCanalW" role="img" aria-label="WhatsApp por mês"></canvas></div></div>
+      <div class="panel"><h3 data-info="canalI">Instagram por mês</h3><p class="sub">Meses escolhidos · verde = alta, vermelho = queda</p><div class="chart"><canvas id="cCanalI" role="img" aria-label="Instagram por mês"></canvas></div></div>
+    </div>
+    <details class="blk blk-sub" data-blk="canalRes"><summary><span class="blk-t" data-info="canalRes">Resumo por canal</span><span class="blk-oc" aria-hidden="true"></span></summary><div class="blk-c"><div class="tbl" id="tCanal"></div></div></details>
+    <div class="reading" id="rCanal"></div>
+    </div></details>
+  </div></section>
+</div>
+<div class="slide" id="slide-4" role="tabpanel" aria-labelledby="tab-4" hidden>
+  <span class="modo" id="modo4" hidden></span>
+  <section class="sec" id="custos"><div class="wrap">
+    <details class="blk" data-blk="custos" open><summary><span class="blk-t" data-info="custos">Mensagens trocadas e gasto</span><span class="blk-oc" aria-hidden="true"></span></summary><div class="blk-c">
+      <div class="ctrls blk-f">
+        <div class="seg" role="group" aria-label="Moeda">
+          <button type="button" data-m="BRL" aria-pressed="true">R$ (real)</button>
+          <button type="button" data-m="USD" aria-pressed="false">US$ (dólar)</button>
+        </div>
+        <label class="sel" for="cotacao">US$ 1 = R$ <input type="number" id="cotacao" step="0.01" min="0"></label>
+      </div>
+    <div id="custoBody">
+      <div class="kpis" id="kpiMsg"></div>
+      <!-- os 4 gráficos em grade fixa 2 x 2 (uma coluna no celular) -->
+      <div class="grid g2x2" style="margin-top:20px">
+        <div class="panel"><h3 data-info="msgEnvRec">Mensagens enviadas e recebidas</h3><p class="sub">Desempenho: verde = menos mensagens, vermelho = mais</p><div class="chart"><canvas id="cMsg" role="img" aria-label="Mensagens por mês"></canvas></div></div>
+        <div class="panel"><h3 id="hGasto" data-info="gasto">Gasto aproximado</h3><p class="sub">Cobrança total aproximada · verde = gasto caiu, vermelho = subiu</p><div class="chart"><canvas id="cGasto" role="img" aria-label="Gasto por mês"></canvas></div></div>
+        <div class="panel"><h3 data-info="msgPorAt">Mensagens enviadas por atendimento</h3><p class="sub">Verde = caiu (melhor), vermelho = subiu</p><div class="chart"><canvas id="cMsgAt" role="img" aria-label="Mensagens por atendimento"></canvas></div></div>
+        <div class="panel"><h3 data-info="msgPagas">Mensagens pagas</h3><p class="sub">Só estas são cobradas · azul = marketing · laranja = serviço (atendimento que passou da janela gratuita)</p><div class="chart"><canvas id="cTipo" role="img" aria-label="Mensagens gratuitas e pagas"></canvas></div></div>
+      </div>
+      <details class="blk blk-sub" data-blk="quadroW" style="margin-top:20px"><summary><span class="blk-t" data-info="quadroW">Quadro do painel do WhatsApp</span><span class="blk-oc" aria-hidden="true"></span></summary><div class="blk-c"><p class="sub">Todos os números dos prints, mês a mês (meses escolhidos em azul). * mês parcial: compare com cuidado</p><div class="tbl" id="tMsg"></div></div></details>
+    </div>
+    <div id="rMsg" hidden></div>
+    <ul id="notas" hidden></ul>
+    </div></details>
+  </div></section>
+</div>
+</main>
+</div><!-- /view-dash -->
+
+<!-- ======== TELA: META (placar para telão) ======== -->
+<div class="view" id="view-meta" hidden></div>
+
+<!-- ======== TELA: outro setor ainda sem dados ======== -->
+<div class="view" id="view-breve" hidden><div class="wrap vazio"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6v6l4 2"/><circle cx="12" cy="12" r="9"/></svg><h2 id="breveT">Em preparação</h2><p id="breveP"></p></div></div>
+
+<!-- ======== TELA: CONFIGURAÇÕES ======== -->
+<div class="view" id="view-config" hidden><div class="wrap">
+<div id="sx">
+<div class="sx-in">
+  <!-- Título da área aberta: "Dados" ou "Gerais". O texto e o ícone "i" são trocados pelo js/painel.js -->
+  <div class="sx-head"><div><h2 id="sxT" data-info="cfgDados"><span id="sxTt">Dados</span></h2><p id="sxTp"></p></div></div>
+  <!-- 1º bloco: área das configurações. Gerais = backup · Dados = planilhas, WhatsApp e metas de um setor -->
+  <div class="sx-setor sx-area" id="sxArea" hidden><span class="sx-setor-l">Configurações</span><div class="seg" role="group" aria-label="Área das configurações" id="sxAreaSeg"><button type="button" data-a="gerais" aria-pressed="false">Gerais</button><button type="button" data-a="dados" aria-pressed="true">Dados</button></div><span class="sx-sub" id="sxAreaTxt"></span></div>
+  <!-- 2º bloco (só na área Dados): setor cujos dados estão sendo configurados. Cada setor tem os seus dados. -->
+  <div class="sx-setor" id="sxSetor" hidden><span class="sx-setor-l">Setor</span><div class="seg" role="group" aria-label="Setor" id="sxSetorSeg"></div><span class="sx-sub" id="sxSetorTxt"></span></div>
+  <!-- data-area = em qual área a aba aparece · data-setor = aba de dados de um setor · data-grupo = só para quem tem o setor -->
+  <div class="sx-tabs" role="tablist">
+    <button type="button" data-sx="1" data-area="dados" data-setor="cc" data-perm="ver_config" aria-selected="true" hidden>Planilhas</button>
+    <button type="button" data-sx="2" data-area="dados" data-setor="cc" data-perm="editar_whatsapp" aria-selected="false" hidden>WhatsApp (Meta)</button>
+    <button type="button" data-sx="3" data-area="dados" data-setor="cc" data-perm="editar_metas" aria-selected="false" hidden>Metas</button>
+    <button type="button" data-sx="4" data-area="gerais" data-grupo="cc" data-perm="backup" aria-selected="false" id="sxT4" hidden>Backup</button>
+  </div>
+  <p class="sx-sub" id="sxSemAba" hidden>O seu nível não tem nenhuma função liberada nesta área.</p>
+
+  <section class="sx-p" data-sxp="1">
+    <label class="sx-drop" id="sxDrop"><input type="file" id="sxFile" accept=".xlsx,.xls" multiple hidden>
+      <b>Clique aqui ou arraste o arquivo .xlsx</b><span>Export "Relatório de atendimentos" do sistema. Pode mandar mais de um arquivo; protocolos repetidos contam uma vez só.</span></label>
+    <div id="sxPrev"></div>
+    <!-- Listas recolhíveis (clicar no título oculta ou mostra), com filtro de data e 5 linhas por página (js/painel.js) -->
+    <details class="regras sx-lista" data-lista="meses" open><summary><span class="sx-lt" data-info="mesesRel">Meses no relatório</span><span class="sx-oc" aria-hidden="true"></span></summary>
+      <div class="sx-filtro" id="sxMesesF"><label>De <input type="month" data-f="de" aria-label="Meses no relatório: de"></label><label>até <input type="month" data-f="ate" aria-label="Meses no relatório: até"></label><button type="button" class="sx-b2" data-f="limpar">Limpar filtro</button></div>
+      <div class="sx-tbl" id="sxMeses"></div>
+      <div class="sx-pag" id="sxMesesP"></div>
+    </details>
+    <div id="sxPrevia" class="sx-box" hidden></div>
+    <details class="regras sx-lista" data-lista="envios" open><summary><span class="sx-lt" data-info="enviosRel">Planilhas enviadas</span><span class="sx-oc" aria-hidden="true"></span></summary>
+      <div class="sx-filtro" id="sxEnviosF"><label>Enviadas de <input type="date" data-f="de" aria-label="Planilhas enviadas: de"></label><label>até <input type="date" data-f="ate" aria-label="Planilhas enviadas: até"></label><button type="button" class="sx-b2" data-f="limpar">Limpar filtro</button></div>
+      <div class="sx-tbl" id="sxEnvios"></div>
+      <div class="sx-pag" id="sxEnviosP"></div>
+    </details>
+  </section>
+
+  <section class="sx-p" data-sxp="2" hidden>
+    <p class="sx-sub">Copie do painel do WhatsApp Manager (Insights) o período do mês. Campos em branco ficam sem valor.</p>
+    <form id="sxW" class="sx-form">
+      <label>Mês <input type="month" name="mes" required></label>
+      <label>Início do período <input type="date" name="inicio" required></label>
+      <label>Fim do período <input type="date" name="fim" required></label>
+      <label>Mensagens enviadas <input inputmode="decimal" name="enviadas" required></label>
+      <label>Mensagens entregues <input inputmode="decimal" name="entregues"></label>
+      <label>Mensagens recebidas <input inputmode="decimal" name="recebidas"></label>
+      <label>Entregues · marketing <input inputmode="decimal" name="marketing"></label>
+      <label>Entregues · serviço <input inputmode="decimal" name="servico"></label>
+      <label>Mensagens gratuitas <input inputmode="decimal" name="gratuitas"></label>
+      <label>Mensagens pagas (total) <input inputmode="decimal" name="pagas"></label>
+      <label>Pagas · marketing <input inputmode="decimal" name="pagMkt"></label>
+      <label>Pagas · serviço <input inputmode="decimal" name="pagSrv"></label>
+      <label>Cobrança total aproximada (US$) <input inputmode="decimal" name="usd"></label>
+      <label>Custo marketing (US$) <input inputmode="decimal" name="usdMkt"></label>
+      <label>Custo serviço (US$) <input inputmode="decimal" name="usdSrv"></label>
+      <label>Cotação do dólar (R$) <input inputmode="decimal" name="cotacao"></label>
+      <div class="sx-acts"><button type="submit" class="sx-b">Salvar mês do WhatsApp</button><span id="sxWmsg" class="sx-msg"></span></div>
+    </form>
+    <details class="regras sx-lista" data-lista="wpp" open><summary><span class="sx-lt" data-info="wppRel">Meses registrados</span><span class="sx-oc" aria-hidden="true"></span></summary>
+      <div class="sx-filtro" id="sxWmF"><label>De <input type="month" data-f="de" aria-label="Meses registrados: de"></label><label>até <input type="month" data-f="ate" aria-label="Meses registrados: até"></label><button type="button" class="sx-b2" data-f="limpar">Limpar filtro</button></div>
+      <div class="sx-tbl" id="sxWlist"></div>
+      <div class="sx-pag" id="sxWmP"></div>
+    </details>
+  </section>
+
+  <section class="sx-p" data-sxp="3" hidden>
+    <p class="sx-sub">As metas aparecem no relatório como "meta atingida" ou "abaixo da meta". Estas são as metas oficiais: valem para todo mundo, em qualquer computador. Os campos "Simular meta" do dashboard não mudam nada aqui.</p>
+    <form id="sxM" class="sx-form">
+      <label>Avaliação média (no mínimo) <input inputmode="decimal" name="nota"></label>
+      <label>Pesquisas respondidas, % (no mínimo) <input inputmode="decimal" name="taxa"></label>
+      <label>Tempo mediano de atendimento, min (no máximo) <input inputmode="decimal" name="tma"></label>
+      <label>Mensagens enviadas por atendimento (no máximo) <input inputmode="decimal" name="msgAt"></label>
+      <label>Tela Meta: alvo de atendimentos da equipe no mês (opcional) <input inputmode="decimal" name="atendMes" placeholder="ex.: 3000"></label>
+      <label>Tela Meta: alvo de atendimentos por atendente no mês (opcional) <input inputmode="decimal" name="atendInd" placeholder="ex.: 900"></label>
+      <div class="sx-acts"><button type="submit" class="sx-b">Salvar metas</button><button type="button" class="sx-b2" id="sxMpad">Voltar às metas padrão</button><span id="sxMmsg" class="sx-msg"></span></div>
+    </form>
+  </section>
+
+  <section class="sx-p" data-sxp="4" hidden>
+    <div class="sx-box" id="sxBkNuvem" hidden><h3>Cópia de segurança</h3>
+      <p>Os dados ficam no Firebase e toda a equipe com acesso vê na hora. Aqui você baixa uma cópia completa (dados_atendimento.json) ou restaura uma cópia.</p>
+      <div class="sx-acts"><button type="button" class="sx-b" id="sxJson2">Baixar cópia completa (.json)</button><label class="sx-b2 sx-danger">Restaurar uma cópia (substitui tudo)<input type="file" id="sxRest2" accept=".json" hidden></label></div>
+</div>
+    <div class="sx-box" id="sxPub"><h3>Modo de teste</h3>
+      <p id="sxPubTxt">O Firebase não está configurado: o que você adiciona fica salvo só neste navegador. Para levar estes dados para o sistema de verdade, baixe o arquivo abaixo e restaure-o em Configurações › Backup depois de ligar o Firebase.</p>
+      <div class="sx-acts"><button type="button" class="sx-b" id="sxJson">Baixar os dados (dados_atendimento.json)</button></div></div>
+    <div class="sx-box" id="sxBkLocal"><h3>Backup</h3>
+      <p>Guarde uma cópia do que foi adicionado neste navegador, ou restaure em outro computador.</p>
+      <div class="sx-acts"><button type="button" class="sx-b2" id="sxBk">Baixar backup (.json)</button><label class="sx-b2">Restaurar backup<input type="file" id="sxRest" accept=".json" hidden></label></div></div>
+    <div class="sx-box" id="sxDesf"><h3>Desfazer</h3>
+      <p>Apaga deste navegador as planilhas, os números do WhatsApp e as metas adicionados aqui. O relatório volta a ser o que veio no arquivo.</p>
+      <div class="sx-acts"><button type="button" class="sx-b2 sx-danger" id="sxZerar">Apagar o que foi adicionado aqui</button></div></div>
+    <p class="sx-sub" id="sxInfo"></p>
+  </section>
+
+
+</div>
+</div>
+</div></div>
+</div><!-- /corpo -->
+</div><!-- /app -->
+
+
+<!-- Bibliotecas (cópias locais, funcionam sem internet externa) -->
+<script src="vendor/chart.umd.min.js"></script>
+<script src="vendor/xlsx.mini.min.js"></script>
+<!-- Sistema (a ordem importa) -->
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
+<script src="js/util.js"></script>
+<script src="js/nuvem.js"></script>
+<script src="js/login.js"></script>
+<script src="js/info.js"></script>
+<script src="js/leitura.js"></script>
+<script src="js/importacao.js"></script>
+<script src="js/armazenamento.js"></script>
+<script src="js/painel.js"></script>
+<script src="js/meta.js"></script>
+<script src="js/app.js"></script>
+<script src="js/relatorio.js"></script>
+<script src="js/resumo.js"></script>
+</body>
+</html>

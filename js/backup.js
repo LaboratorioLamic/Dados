@@ -27,6 +27,7 @@
     { id: 'convenios', nome: 'Convênios e glosas', icone: 'fas fa-file-invoice-dollar', nos: ['convenios'] },
     { id: 'manutencao', nome: 'Manutenção', icone: 'fas fa-screwdriver-wrench', nos: ['manutencao'] },
     { id: 'temperatura', nome: 'Temperatura', icone: 'fas fa-temperature-half', nos: ['temperatura'] },
+    { id: 'canal', nome: 'Canal do Cliente', icone: 'fas fa-headset', nos: ['canal_cliente'] },
     { id: 'propagandismo', nome: 'Propagandismo', icone: 'fas fa-bullhorn', nos: ['propagandismo'] },
     { id: 'log', nome: 'Log de auditoria do portal', icone: 'fas fa-clipboard-list', nos: ['auditoria_log'], soBaixar: true, nota: 'Somente download: o log não pode ser alterado.' },
   ];

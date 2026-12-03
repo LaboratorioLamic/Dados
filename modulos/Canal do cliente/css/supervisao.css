@@ -1,0 +1,118 @@
+/* Visual do Supervisão: cores da LAMIC, topo com logo e usuário, rodapé do Grupo LAMIC,
+   ícones "i" e acabamento de cards, tabelas e painéis. Carregado depois do relatorio.css
+   e do painel.css, então o que estiver aqui vale sobre eles. */
+:root{
+  /* LAMIC: azul-marinho #081e44, azul #3897bb, cinza-verde #8babad */
+  --navy:#0b2147; --navy-2:#13306a; --lamic-azul:#3897bb; --lamic-cinza:#8babad;
+  --bg:#f3f6fb; --surface:#ffffff; --soft:#f6f8fc; --ink:#0f1b33; --ink-2:#46546e; --muted:#6a7891;
+  --line:#e3e8f1; --axis:#cfd7e4; --grid:#edf1f7;
+  --brand:#1f5bd0; --brand-2:#1f5bd0; --brand-50:#ecf2fd; --brand-100:#d5e2fa; --surface-low:#f1f5fd; --tint:#f1f5fd;
+  --single:#1f5bd0; --title:#33415c;
+  --s1:#1f5bd0; --s2:#e8590c; --s3:#148841; --s4:#7c3aed; --s5:#db2777; --s6:#0e7490; --s7:#b45309; --s8:#94a3b8;
+  --r1:#c9d8f7; --r2:#9db8ef; --r3:#6f95e3; --r4:#4375d8; --r5:#1f5bd0; --r6:#123c8f;
+  --shadow-soft:0 1px 2px rgba(15,27,51,.04),0 6px 20px -8px rgba(15,27,51,.14);
+  --shadow-hover:0 2px 4px rgba(15,27,51,.05),0 14px 32px -10px rgba(15,27,51,.22);
+  --radius:16px; --radius-md:12px;
+}
+body{background:var(--bg)}
+#app{min-height:100vh;display:flex;flex-direction:column}
+#app > main{flex:1}
+#app[hidden]{display:none}
+.carregando main{min-height:60vh}
+
+/* ---------- topo ---------- */
+.top{background:#fff;border-bottom:1px solid var(--line);box-shadow:0 1px 0 rgba(15,27,51,.02)}
+.top .wrap{padding-block:10px;flex-wrap:nowrap}
+.brandline{gap:16px;flex-wrap:nowrap}
+.top-logo{height:40px;width:auto;display:block;flex:none}
+.top-sep{width:1px;height:32px;background:var(--line);flex:none}
+.top .applogo{display:grid;line-height:1.1;font-family:"Rajdhani","Sora",sans-serif;font-size:22px;font-weight:700;color:var(--navy);letter-spacing:.01em}
+.top .applogo small{font-family:var(--f-body);font-size:11.5px;font-weight:500;color:var(--muted);letter-spacing:0}
+.top-acts{display:flex;align-items:center;gap:14px;margin-left:auto;flex:none}
+.sx-open{display:inline-flex;align-items:center;gap:8px;margin-left:0;background:var(--brand);border-radius:10px;padding:9px 14px;box-shadow:0 6px 16px -6px rgba(31,91,208,.55)}
+.sx-open svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.sx-open[hidden]{display:none}
+.umenu{display:flex;align-items:center;gap:10px;padding:4px 4px 4px 4px;border:1px solid var(--line);border-radius:999px;background:var(--soft)}
+.u-av{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:var(--navy);color:#fff;font:700 12px var(--f-body);flex:none}
+.u-tx{display:grid;line-height:1.15;max-width:180px}
+.u-tx b{font-size:13px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.u-tx small{font-size:11px;color:var(--muted)}
+.u-sair{width:32px;height:32px;border-radius:50%;border:0;background:#fff;cursor:pointer;display:grid;place-items:center;box-shadow:0 0 0 1px var(--line)}
+.u-sair svg{width:16px;height:16px;fill:none;stroke:var(--ink-2);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.u-sair:hover svg{stroke:var(--bad)}
+@media (max-width:760px){.top-sep,.top .applogo small,.u-tx{display:none}.top-logo{height:32px}.top .applogo{font-size:19px}.sx-open{padding:8px 10px;font-size:0;gap:0}.sx-open svg{width:18px;height:18px}}
+
+/* ---------- cabeçalho da página e abas ---------- */
+.pagehead{padding-block:26px 6px}
+.pagehead h1{font-size:25px;color:var(--navy)}
+.stamp{background:var(--brand-50);border-color:var(--brand-100);color:var(--brand);font-weight:600}
+.nav{background:rgba(243,246,251,.92)}
+.slide-filter{background:rgba(243,246,251,.94)}
+.tabs button[aria-selected="true"]{border-bottom-width:3px}
+.head h2{font-size:20px;color:var(--navy)}
+.eyebrow{background:var(--brand-50);color:var(--brand)}
+
+/* ---------- cards ---------- */
+.kpi{padding:18px 20px 16px;gap:6px;border-color:var(--line);transition:box-shadow .2s,transform .2s}
+.kpi:hover{box-shadow:var(--shadow-hover)}
+.kpi::before{height:4px;background:linear-gradient(90deg,var(--brand),var(--lamic-azul))}
+.kpi:has(.meta-pill.ok)::before{background:linear-gradient(90deg,#148841,#4cc27a)}
+.kpi:has(.meta-pill.no)::before{background:linear-gradient(90deg,#c23535,#ef7b7b)}
+.kpi .k{padding-right:26px;font-size:12.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
+.kpi .v{font-size:31px;color:var(--navy)}
+.kpi .d{display:inline-flex;align-items:center;gap:4px}
+.meta-pill{border:1px solid transparent}
+.meta-pill.ok{border-color:#bfe6cd} .meta-pill.no{border-color:#f5c2c2}
+.spot-card{position:relative;padding-right:44px}
+.panel{position:relative;padding:20px 20px 14px}
+.panel h3{font-size:14px;color:var(--navy);padding-right:30px}
+.reading{border-left-color:var(--lamic-azul);background:linear-gradient(90deg,#f4f9fc,#fff 40%)}
+.vazio{padding-block:80px;text-align:center;display:grid;justify-items:center;gap:8px}
+.vazio svg{width:56px;height:56px;fill:none;stroke:var(--brand);stroke-width:1.6;stroke-linecap:round;background:var(--brand-50);border-radius:16px;padding:12px}
+.vazio h2{color:var(--navy)} .vazio p{color:var(--ink-2);max-width:520px;margin:0}
+
+/* ---------- tabelas ---------- */
+.tbl{border-radius:14px}
+th{background:#f1f4fa;color:#5b6884;font-size:11px}
+.tbl tbody tr:nth-child(even) td{background:#fafbfe}
+.tbl tbody tr:hover td{background:var(--brand-50)}
+tr.tot td{background:var(--surface-low)!important;color:var(--navy)}
+details.regras > summary{color:var(--navy)}
+details.regras > summary .info-i{margin-left:auto}
+.tipbox{background:rgba(13,27,62,.96);color:#e8eef9;border-color:rgba(255,255,255,.12);box-shadow:0 12px 30px -10px rgba(0,0,0,.4)}
+
+/* ---------- ícone "i" e balão ---------- */
+.info-i{flex:none;width:22px;height:22px;padding:0;border:0;border-radius:50%;background:transparent;cursor:pointer;display:inline-grid;place-items:center;color:#8a98b2;vertical-align:middle;transition:color .15s,background-color .15s}
+.info-i svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round}
+.info-i svg .pt{fill:currentColor;stroke-width:1.2}
+.info-i:hover,.info-i.on{color:var(--brand);background:var(--brand-50)}
+.head > div > .info-i{order:1;align-self:center}
+.info-abs{position:absolute;top:12px;right:12px;z-index:1}
+.info-pop{position:fixed;z-index:200;width:min(340px,calc(100vw - 16px));background:#0d1b3e;color:#dfe7f5;border-radius:12px;padding:14px 16px;font-size:13px;line-height:1.5;box-shadow:0 18px 40px -12px rgba(5,12,30,.55);border:1px solid rgba(255,255,255,.08)}
+.info-pop[hidden]{display:none}
+.info-pop .ip-t{display:block;color:#fff;font-size:14px;margin-bottom:8px;font-family:var(--f-display)}
+.info-pop p{margin:0 0 8px}
+.info-pop p:last-child{margin-bottom:0}
+.info-pop p span{display:block;font-size:10.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#7fa6ea;margin-bottom:1px}
+.info-pop .ip-m{background:rgba(127,166,234,.12);border-radius:8px;padding:6px 10px}
+
+/* ---------- painel Dados e metas ---------- */
+#sx{border-radius:20px;width:min(1080px,calc(100vw - 24px))}
+.sx-tbl button{white-space:nowrap}
+.sx-head h2{color:var(--navy);display:inline-flex;align-items:center;gap:6px}
+.sx-head h2 + .info-i{margin-left:6px}
+.sx-head > div{display:block}
+.sx-tabs button[hidden]{display:none}
+.sx-box[hidden]{display:none}
+.sx-quem{font-size:12px;color:var(--muted);font-weight:500;text-align:left}
+.sx-tbl select{font-size:12.5px}
+.sx-pend td{background:#fff8e6}
+.sx-p h3{color:var(--navy);display:flex;align-items:center;gap:6px}
+
+
+/* Sem sessão do portal / sem permissão (js/login.js) */
+.au-bloq{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#071226;color:#fff;font-family:Inter,sans-serif;text-align:center;padding:24px;z-index:100}
+.au-bloq h1{font:700 26px Sora,sans-serif;margin:0 0 10px}
+.au-bloq p{opacity:.8;max-width:420px;margin:0 auto 18px}
+.au-bloq a{display:inline-block;background:#2E7DC7;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600}
+.au-bloq[hidden]{display:none}
