@@ -703,9 +703,20 @@
   function iniciarUnilamic() {
     pararUnilamic();
     if (!S.me || !window.UniPendentes) return;
-    US_.off = UniPendentes.observar(S.db, { login: S.me.login, role: S.me.cargo || '', fullName: S.me.nome || '' }, (l) => { US_.n = UniPendentes.contaAlerta(l); US_.atrasados = l.filter((c) => c.prazo === 'late'); marcarPend(); desenharSino(); });
+    US_.off = UniPendentes.observar(S.db, { login: S.me.login, role: S.me.cargo || '', fullName: S.me.nome || '' }, (l) => { US_.n = UniPendentes.contaAlerta(l); US_.concl = l.concluidos || new Set(); marcarCursosConcl(); US_.atrasados = l.filter((c) => c.prazo === 'late'); marcarPend(); desenharSino(); });
   }
-  function pararUnilamic() { US_.off?.(); US_.off = null; US_.n = 0; US_.atrasados = []; marcarPend(); }
+  function pararUnilamic() { US_.off?.(); US_.off = null; US_.n = 0; US_.atrasados = []; US_.concl = new Set(); marcarPend(); }
+  // cards de curso nos avisos: "Concluído" quando o usuário já concluiu o curso
+  const cursoConcl = (chave) => !!US_.concl?.has(chave);
+  const rotCurso = (ok) => (ok ? '<i class="fas fa-circle-check"></i> Concluído' : 'Acessar curso <i class="fas fa-arrow-right"></i>');
+  function marcarCursosConcl(root = document) {
+    $$('.av-curso[data-curso-img]', root).forEach((b) => {
+      const ok = cursoConcl(b.dataset.cursoImg);
+      if (b.classList.contains('feito') === ok) return;
+      b.classList.toggle('feito', ok);
+      const ir = $('.av-curso-ir', b); if (ir) ir.innerHTML = rotCurso(ok);
+    });
+  }
 
   function fecharPainel() {
     $('#painel-links')?.classList.add('hidden');
@@ -1509,12 +1520,12 @@
   }
   // card do curso no aviso: miniatura (imagem do curso, carregada depois), plataforma, tema e descrição
   function cardCurso(v) {
-    const P = UNI_PLATS[v.plat];
-    return `<button type="button" class="av-curso" style="--c:${P.cor}" data-vinc="${esc(JSON.stringify(vincSalvo(v)))}" data-curso-img="${esc(`${v.plat}|${v.tema}|${v.curso}`)}" title="Abrir curso">
+    const P = UNI_PLATS[v.plat], ok = cursoConcl(`${v.plat}|${v.tema}|${v.curso}`);
+    return `<button type="button" class="av-curso${ok ? ' feito' : ''}" style="--c:${P.cor}" data-vinc="${esc(JSON.stringify(vincSalvo(v)))}" data-curso-img="${esc(`${v.plat}|${v.tema}|${v.curso}`)}" title="Abrir curso">
       <span class="av-curso-th"><span class="av-curso-ini">${esc(iniciais(v.titulo))}</span></span>
       <span class="av-curso-tx"><small><i class="fas fa-graduation-cap"></i> UniLAMIC · ${esc(P.nome)}</small><b>${esc(v.titulo)}</b>
         ${v.temaNome ? `<em><i class="fas fa-bookmark"></i> ${esc(v.temaNome)}</em>` : ''}<span class="av-curso-desc"></span></span>
-      <span class="av-curso-ir">Acessar curso <i class="fas fa-arrow-right"></i></span></button>`;
+      <span class="av-curso-ir">${rotCurso(ok)}</span></button>`;
   }
   // completa os cards de curso com imagem e descrição atuais do UniLAMIC
   function ligarCursos(root) {

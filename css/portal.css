@@ -605,6 +605,7 @@ html:has(#viewer), html:has(#viewer) body { overflow: hidden; }
 .av-curso-desc:empty { display: none; }
 .av-curso-ir { flex: none; align-self: center; display: inline-flex; align-items: center; gap: 8px; padding: 9px 16px; border-radius: 999px; background: var(--c); color: #fff; font-size: 12.5px; font-weight: 700; white-space: nowrap; box-shadow: 0 6px 16px color-mix(in srgb, var(--c) 30%, transparent); }
 .av-curso-ir i { transition: transform .18s; } .av-curso:hover .av-curso-ir i { transform: translateX(3px); }
+.av-curso.feito .av-curso-ir { background: #16A34A; box-shadow: 0 6px 16px rgba(22,163,74,.3); } .av-curso.feito:hover .av-curso-ir i { transform: none; }
 @media (max-width: 640px) { .av-curso { flex-wrap: wrap; gap: 12px; } .av-curso-tx { flex-basis: calc(100% - 146px); } .av-curso-ir { width: 100%; justify-content: center; } .av-curso-th, .av-curso-th img { width: 96px !important; height: 96px !important; } .av-curso-tx { flex-basis: calc(100% - 114px); } }
 /* no cartão do aviso */
 .av-vincs { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 4px; }

@@ -35,6 +35,7 @@
     const cargo = sess?.role || '';
     const nomeKey = norm(sess?.fullName);
     const lista = [];
+    const concluidos = new Set();
     CATS.forEach(({ slug, nome: catNome }) => {
       const td = dados.training?.[slug] || {};
       const qd = dados.quiz?.[slug] || {};
@@ -46,18 +47,19 @@
         if (!sub || !String(sub.name || '').trim() || sub.active === false) return;
         Object.entries(sub.themes || {}).forEach(([tid, t]) => {
           if (!t || !String(t.name || '').trim() || t.active === false) return;
-          const roles = Array.isArray(t.roles) ? t.roles.filter(Boolean) : [];
-          if (roles.length && !roles.some((r) => casaCargo(r, cargo))) return;
           const total = (t.modules || []).length;
           const nQuiz = (Array.isArray(qd[`${sid}_${tid}`]) ? qd[`${sid}_${tid}`] : Object.values(qd[`${sid}_${tid}`] || {})).length;
           if (!total && !nQuiz) return;
-          const prazo = statusPrazo(t.deadline, agora);
-          if (prazo === 'not_started') return;
           const p = dados.progress?.[slug]?.[sid]?.[tid] || {};
           const r = dados.results?.[slug]?.[sid]?.[tid] || {};
           const aprovado = (p.approved != null) || r.approved === true || aprovImp.has(`${sid}_${tid}`);
           const done = Math.min(p.done || 0, total);
-          if (aprovado || (!nQuiz && total && done >= total)) return;
+          // concluído vale independente de cargo/prazo (card de curso nos avisos)
+          if (aprovado || (!nQuiz && total && done >= total)) { concluidos.add(`${slug}|${sid}|${tid}`); return; }
+          const roles = Array.isArray(t.roles) ? t.roles.filter(Boolean) : [];
+          if (roles.length && !roles.some((r) => casaCargo(r, cargo))) return;
+          const prazo = statusPrazo(t.deadline, agora);
+          if (prazo === 'not_started') return;
           lista.push({
             slug, catNome, subjectId: sid, temaNome: sub.name || '', themeId: tid, nome: t.name.trim(),
             total, done, pct: total ? Math.round(done / total * 100) : 0, temQuiz: nQuiz > 0,
@@ -68,7 +70,9 @@
       });
     });
     const ord = { late: 0, on_time: 1, closed: 3, livre: 2 };
-    return lista.sort((a, b) => (ord[a.prazo] - ord[b.prazo]) || ((a.fim || 9e15) - (b.fim || 9e15)) || a.nome.localeCompare(b.nome, 'pt-BR'));
+    lista.sort((a, b) => (ord[a.prazo] - ord[b.prazo]) || ((a.fim || 9e15) - (b.fim || 9e15)) || a.nome.localeCompare(b.nome, 'pt-BR'));
+    lista.concluidos = concluidos; // chaves `${slug}|${subjectId}|${themeId}`
+    return lista;
   }
 
   // Observa as pendências de um login. sess = { login, role, fullName } (userId opcional).

@@ -109,9 +109,12 @@
     function toast(msg, type) {
         if (typeof window.showToast === 'function') window.showToast(msg, type || 'info');
     }
-    function canEdit() {
-        return typeof userCanEditCards !== 'function' || userCanEditCards();
+    // Permissão própria de ocorrências (Ocorrências › Registrar e editar), não a do Kanban.
+    // item null = criar nova; com item, "Só dos meus" libera só onde é responsável.
+    function canEdit(item) {
+        return typeof userCanEditOc !== 'function' || userCanEditOc(item || null);
     }
+    function ocById(id) { return (window.ocorrencias || []).find(function (x) { return x.id === id; }); }
     // "Gerenciar motivos" = Total também libera gerenciar categorias
     // "Apenas Motivo" libera só motivos; "Não" bloqueia ambos
     function canManageMotivos(kind) {
@@ -566,7 +569,7 @@
 
         body.innerHTML = slice.map(function (o) {
             var actions = '';
-            if (editable) {
+            if (editable && canEdit(o)) {
                 actions = '<button onclick="event.stopPropagation();ocOpenEdit(\'' + o.id + '\')" title="Editar"><i class="fas fa-pen"></i></button>' +
                     '<button class="oc-del" onclick="event.stopPropagation();ocDelete(\'' + o.id + '\')" title="Excluir"><i class="fas fa-trash"></i></button>';
             }
@@ -665,7 +668,7 @@
         ocLoadColaboradores();
     };
     window.ocOpenEdit = function (id) {
-        if (!canEdit()) { toast('Você não tem permissão para editar.', 'error'); return; }
+        if (!canEdit(ocById(id))) { toast('Você não tem permissão para editar.', 'error'); return; }
         var o = (window.ocorrencias || []).find(function (x) { return x.id === id; });
         if (!o) return;
         ensureLists();
@@ -778,7 +781,7 @@
     };
 
     window.ocDelete = function (id) {
-        if (!canEdit()) { toast('Sem permissão para excluir.', 'error'); return; }
+        if (!canEdit(ocById(id))) { toast('Sem permissão para excluir.', 'error'); return; }
         ocConfirm({
             title: 'Excluir ocorrência',
             message: 'Esta ação não pode ser desfeita. Deseja continuar?',
@@ -846,7 +849,7 @@
         if (o.colaborador) subParts.push('<span class="oc-view-sub-dot"></span><i class="fas fa-user" style="opacity:.7"></i>' + esc(o.colaborador));
         if (setorArr(o.setor).length) subParts.push('<span class="oc-view-sub-dot"></span><i class="fas fa-building" style="opacity:.7"></i>' + esc(setorText(o.setor)));
         document.getElementById('ocViewSub').innerHTML = subParts.join(' ');
-        document.getElementById('ocViewEditBtn').style.display = canEdit() ? '' : 'none';
+        document.getElementById('ocViewEditBtn').style.display = canEdit(o) ? '' : 'none';
 
         // Chips de categoria/motivo no hero
         var chipsEl = document.getElementById('ocViewHeroChips');
