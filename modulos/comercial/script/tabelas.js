@@ -194,7 +194,7 @@ function renderTabelas() {
 function statsAlvo(cx) {
   const st = { n: 0, ab: 0, dm: 0, sm: 0, km: 0, sd: 0, kd: 0, div: 0 };
   const exs = cx.base ? examesVisiveis().filter(e => e.ativo !== false)
-    : Object.keys((cx.lab ? cx.ent?.precos : ESTADO.tabelas[cx.id]?.precos) || {}).map(k => ESTADO.exames[k] && { ...ESTADO.exames[k], id: k }).filter(e => e && exameVisivel(e));
+    : Object.keys((cx.lab ? cx.ent?.precos : ESTADO.tabelas[cx.id]?.precos) || {}).map(k => ESTADO.exames[k] && { ...ESTADO.exames[k], id: k }).filter(e => e && e.ativo !== false && exameVisivel(e));
   exs.forEach(e => {
     const p = cx.salvo(e.id);
     if (p == null) return;
