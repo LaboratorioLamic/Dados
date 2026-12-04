@@ -71,8 +71,7 @@
       </ul>
 
       <div class="ck-dica">
-        <b>Importante:</b> se a janela do Google mostrar “A conexão com docs.google.com foi recusada”, libere cookies de terceiros para o portal no Chrome:
-        <code>chrome://settings/cookies</code> → <i>Sites permitidos a usar cookies de terceiros</i> → <b>Adicionar</b> → <code>${location.hostname || 'endereço do portal'}</code>.
+        <b>Importante:</b> janelas de importação das planilhas (Apps Script) não abrem dentro do portal — é uma restrição do Google. Use o botão <b>↗</b> na aba da planilha para abri-la no navegador e importar por lá.
       </div>
 
       <h3>Seus dados</h3>

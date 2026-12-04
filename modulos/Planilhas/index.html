@@ -114,6 +114,9 @@
             flex-shrink: 0; transition: all .15s;
         }
         .tab-close:hover { opacity: 1; background: rgba(239,68,68,.6); }
+        .tab-ext { width: 15px; height: 15px; display: flex; align-items: center; justify-content: center;
+            border-radius: 50%; opacity: .5; font-size: .7rem; flex-shrink: 0; transition: all .15s; cursor: pointer; }
+        .tab-ext:hover { opacity: 1; background: rgba(59,130,246,.6); }
 
         /* ── IFRAME ── */
         .content-frame {
@@ -753,7 +756,7 @@
             tab.dataset.url = url;
             tab.draggable = true;
             tab.setAttribute('tabindex', '0');
-            tab.innerHTML = `<span class="tab-title">${title}</span><span class="tab-close" onclick="closeTab('${url}')">✕</span>`;
+            tab.innerHTML = `<span class="tab-title">${title}</span><span class="tab-ext" title="Abrir em nova aba do navegador (necessário para janelas de importação)" onclick="event.stopPropagation(); abrirFora('${url}')">↗</span><span class="tab-close" onclick="closeTab('${url}')">✕</span>`;
             tab.onclick = e => { if (!e.target.classList.contains('tab-close')) switchTab(url); };
             tab.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.target.classList.contains('tab-close')) switchTab(url); });
             tab.addEventListener('dragstart', handleDragStart);
@@ -764,6 +767,13 @@
             localStorage.setItem(TABS_KEY, JSON.stringify(openTabs.map(({iframe: _, ...r}) => r)));
         }
         switchTab(url);
+    }
+
+    /* Planilhas com Apps Script (janelas de importação) não abrem dentro do portal:
+       o Google recusa docs.google.com embutido em outro site. Abre direto no navegador. */
+    function abrirFora(url) {
+        if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
+        window.open(url.replace(/\/(preview|htmlview)(\?.*)?$/i, '/edit'), '_blank', 'noopener');
     }
 
     function closeTab(url) {
@@ -1072,7 +1082,7 @@
             const tab = document.createElement('div');
             tab.className = 'tab'; tab.dataset.url = url;
             tab.draggable = true; tab.setAttribute('tabindex', '0');
-            tab.innerHTML = `<span class="tab-title">${title}</span><span class="tab-close" onclick="closeTab('${url}')">✕</span>`;
+            tab.innerHTML = `<span class="tab-title">${title}</span><span class="tab-ext" title="Abrir em nova aba do navegador (necessário para janelas de importação)" onclick="event.stopPropagation(); abrirFora('${url}')">↗</span><span class="tab-close" onclick="closeTab('${url}')">✕</span>`;
             tab.onclick = e => { if (!e.target.classList.contains('tab-close')) switchTab(url); };
             tab.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.target.classList.contains('tab-close')) switchTab(url); });
             tab.addEventListener('dragstart', handleDragStart);
