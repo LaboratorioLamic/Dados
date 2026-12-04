@@ -1110,3 +1110,8 @@ html:has(#viewer), html:has(#viewer) body { overflow: hidden; }
 .bk-sim input { display: block; width: 160px; margin: 8px auto 0; padding: 11px; border: 2px solid var(--borda); border-radius: 14px; text-align: center; font-weight: 700; font-size: 18px; letter-spacing: .25em; outline: none; }
 .bk-sim input:focus { border-color: var(--erro); box-shadow: 0 0 0 4px rgba(200, 55, 45, .12); }
 .conf-box .bk-mst { font-size: 13px; margin-top: 10px; min-height: 1.4em; }
+
+/* arrastar e soltar (Admin › Módulos) */
+.arrasta{cursor:grab;color:var(--txt-2);padding:0 4px;display:inline-block}
+.arrasta:active{cursor:grabbing}
+.arrastando{opacity:.45;outline:2px dashed var(--turq,#22a3b8)}

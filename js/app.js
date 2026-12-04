@@ -3678,6 +3678,9 @@
     };
   }
 
+  // link de módulo hospedado no próprio portal (modulos/ ou seeds/): não pode ser apagado
+  const linkInterno = (l) => /^(modulos|seeds)\//i.test(String(l?.url || '').trim());
+
   async function admModulos(el) {
     let mods = lista(await ler('modulos'));
     if (!mods.some((m) => m.id === REL_ID)) {
@@ -3700,12 +3703,12 @@
     }));
     if (Object.keys(mig).length) await ref('modulos').update(mig).catch((e) => toast(traduz(e)));
     el.innerHTML = `<div class="card"><p style="font-size:13px;color:var(--txt-2)">Quem vê cada link é definido em <a href="#admin/grupos">Grupos e permissões</a>. Link novo começa oculto para todos os grupos (exceto Administradores).</p></div>
-      ${mods.map((m, i) => `<div class="card" style="margin-top:16px"><h3 style="color:var(--navy);margin-bottom:8px;display:flex;align-items:center;gap:8px"><button type="button" class="icp-bt" data-icmod="${esc(m.id)}" data-ic-atual="${esc(m.icone)}" title="Trocar ícone do módulo"><i class="${esc(m.icone)}"></i></button> ${esc(m.nome)} <button type="button" class="btn sm ghost" data-edmod="${esc(m.id)}" title="Editar módulo"><i class="fas fa-pen"></i></button>
+      ${mods.map((m, i) => `<div class="card" style="margin-top:16px" ${m.id === REL_ID ? '' : `data-card="${esc(m.id)}"`}><h3 style="color:var(--navy);margin-bottom:8px;display:flex;align-items:center;gap:8px">${m.id === REL_ID ? '' : '<span class="arrasta" draggable="true" title="Arraste para reordenar o módulo"><i class="fas fa-grip-vertical"></i></span>'}<button type="button" class="icp-bt" data-icmod="${esc(m.id)}" data-ic-atual="${esc(m.icone)}" title="Trocar ícone do módulo"><i class="${esc(m.icone)}"></i></button> ${esc(m.nome)} <button type="button" class="btn sm ghost" data-edmod="${esc(m.id)}" title="Editar módulo"><i class="fas fa-pen"></i></button>
           ${m.id === REL_ID ? '<span class="tag normal" style="margin-left:auto">sempre a última aba</span>' : `<span style="margin-left:auto;display:flex;gap:4px"><button class="btn sm ghost" data-mover="-1" data-i="${i}" title="Subir no menu" ${i ? '' : 'disabled'}><i class="fas fa-arrow-up"></i></button><button class="btn sm ghost" data-mover="1" data-i="${i}" title="Descer no menu" ${i < nMov - 1 ? '' : 'disabled'}><i class="fas fa-arrow-down"></i></button></span>`}</h3>
-        <div class="scroll-x"><table class="tabela"><tbody>
-        ${lista(m.links).sort(porOrdem).map((l) => `<tr><td><button type="button" class="icp-bt sm" data-iclink="${esc(l.id)}" data-mod="${esc(m.id)}" data-ic-atual="${esc(l.icone)}" title="Trocar ícone do link"><i class="${esc(l.icone)}"></i></button> ${esc(l.nome)}</td><td style="max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><small>${esc(l.url)}</small></td>
+        <div class="scroll-x"><table class="tabela"><tbody data-lmod="${esc(m.id)}">
+        ${lista(m.links).sort(porOrdem).map((l) => `<tr data-lid="${esc(l.id)}"><td><span class="arrasta" draggable="true" title="Arraste para reordenar"><i class="fas fa-grip-vertical"></i></span> <button type="button" class="icp-bt sm" data-iclink="${esc(l.id)}" data-mod="${esc(m.id)}" data-ic-atual="${esc(l.icone)}" title="Trocar ícone do link"><i class="${esc(l.icone)}"></i></button> ${esc(l.nome)}</td><td style="max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><small>${esc(l.url)}</small></td>
           <td><span class="tag ${l.modo === 'iframe' ? 'normal' : 'pend'}">${l.modo === 'iframe' ? 'no portal' : 'nova aba'}</span></td>
-          <td style="white-space:nowrap"><button type="button" class="btn sm ghost" data-edl="${esc(l.id)}" data-mod="${esc(m.id)}" title="Editar link"><i class="fas fa-pen"></i></button> <button class="btn sm ghost" title="Remover link" data-dell="${esc(l.id)}" data-mod="${esc(m.id)}"><i class="fas fa-trash"></i></button></td></tr>`).join('')}
+          <td style="white-space:nowrap"><button type="button" class="btn sm ghost" data-edl="${esc(l.id)}" data-mod="${esc(m.id)}" title="Editar link"><i class="fas fa-pen"></i></button> ${linkInterno(l) ? '<button type="button" class="btn sm ghost" disabled title="Link de módulo do portal: não pode ser removido"><i class="fas fa-lock"></i></button>' : `<button class="btn sm ghost" title="Remover link" data-dell="${esc(l.id)}" data-mod="${esc(m.id)}"><i class="fas fa-trash"></i></button>`}</td></tr>`).join('')}
         </tbody></table></div>
         <form class="row flink" data-mod="${esc(m.id)}" style="align-items:end;margin-top:10px">
           <div class="field"><span>Ícone</span><input type="hidden" name="icone" value="fas fa-link"><button type="button" class="icp-bt" data-icnovo title="Escolher ícone"><i class="fas fa-link"></i></button></div>
@@ -3723,6 +3726,36 @@
       const up = {};
       ord.forEach((m, k) => { up[`${m.id}/ordem`] = k; });
       await ref('modulos').update(up).catch((e) => toast(traduz(e)));
+      admModulos(el);
+    });
+    // Arrastar e soltar: links dentro do módulo e módulos entre si; grava ordem 0..n (o menu lateral acompanha ao vivo).
+    const arrastavel = (cont, sel, salvar) => {
+      let pego = null;
+      $$(sel, cont).forEach((it) => {
+        const alca = $('.arrasta', it);
+        alca.ondragstart = (e) => { pego = it; it.classList.add('arrastando'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setDragImage(it, 20, 20); };
+        alca.ondragend = () => { it.classList.remove('arrastando'); pego = null; };
+        it.ondragover = (e) => {
+          if (!pego || pego === it || pego.parentNode !== it.parentNode) return;
+          e.preventDefault();
+          const r = it.getBoundingClientRect();
+          it.parentNode.insertBefore(pego, e.clientY < r.top + r.height / 2 ? it : it.nextSibling);
+        };
+        it.ondrop = async (e) => {
+          e.preventDefault();
+          try { await salvar($$(sel, cont)); } catch (err) { toast(traduz(err)); admModulos(el); }
+        };
+      });
+    };
+    $$('[data-lmod]', el).forEach((tb) => arrastavel(tb, 'tr[data-lid]', (trs) => {
+      const up = {};
+      trs.forEach((tr, k) => { up[`${tb.dataset.lmod}/links/${tr.dataset.lid}/ordem`] = k; });
+      return ref('modulos').update(up);
+    }));
+    arrastavel(el, '[data-card]', async (cards) => {
+      const up = {};
+      cards.forEach((c, k) => { up[`${c.dataset.card}/ordem`] = k; });
+      await ref('modulos').update(up);
       admModulos(el);
     });
     // ícones: módulo e link existentes gravam na hora; formulário de link novo guarda no campo oculto
@@ -3771,6 +3804,8 @@
       });
     });
     $$('[data-dell]', el).forEach((b) => b.onclick = async () => {
+      const l = mods.find((x) => x.id === b.dataset.mod)?.links?.[b.dataset.dell];
+      if (linkInterno(l)) return toast('Link de módulo do portal não pode ser removido.');
       if (!(await confirmarAcao('Remover link?'))) return;
       await ref(`modulos/${b.dataset.mod}/links/${b.dataset.dell}`).remove().catch((e) => toast(traduz(e)));
       admModulos(el);
