@@ -665,6 +665,10 @@ function weeklyDrop(e, dateStr, hora) {
         const err = _wkValidateMove(a, dateStr);
         if (err) { showNotification(err, 'error'); renderWeekly(); return; }
     }
+    {
+        const _blq = bloqueioAgendaMsg(dateStr, hora);
+        if (_blq) { showNotification(_blq, 'error'); renderWeekly(); return; }
+    }
 
     const pat = patients.find(p => String(p.id) === String(movingApps[0].patientId));
     const horaLbl = h => h ? h : 'sem horário';
@@ -828,6 +832,7 @@ function addVacinaToWeeklyGroup(dateStr, patId, hora, vendedor) {
 // Duplo clique em slot vazio → novo agendamento naquela data/hora
 function weeklySlotDblClick(dateStr, hora) {
     if (typeof openRecordModal !== 'function') return;
+    { const _blq = bloqueioAgendaMsg(dateStr, hora); if (_blq) { showNotification(_blq, 'error'); return; } }
     openRecordModal();
     const dEl = document.getElementById('reg-data');
     if (dEl) { dEl.value = dateStr; dEl.dispatchEvent(new Event('change')); }
@@ -1054,6 +1059,10 @@ function renderCalendar() {
                 if(aplicados)   summary += `<div class="cal-sum text-[9px] font-black text-green-700 bg-green-50 border border-green-100 rounded px-1 mb-0.5 truncate shadow-sm">${aplicados} APLICADO(S)</div>`;
                 if(cancelados)  summary += `<div class="cal-sum text-[9px] font-black text-red-700 bg-red-50 border border-red-100 rounded px-1 mb-0.5 truncate shadow-sm">${cancelados} PERDIDO(S)</div>`;
 
+                const _blqDia = typeof diaBloqueado === 'function' && diaBloqueado(dateStr);
+                const _blqN = typeof horasBloqueadas === 'function' ? Object.keys(horasBloqueadas(dateStr)).length : 0;
+                if (_blqDia) summary = `<div class="cal-sum text-[9px] font-black text-red-600 bg-red-50 border border-red-200 rounded px-1 mb-0.5 truncate shadow-sm" title="${String(_blqDia.motivo || '').replace(/"/g, '&quot;')}"><i class="fas fa-calendar-times"></i> DIA BLOQUEADO</div>` + summary;
+                else if (_blqN) summary = `<div class="cal-sum text-[9px] font-black text-red-600 bg-red-50 border border-red-200 rounded px-1 mb-0.5 truncate shadow-sm"><i class="fas fa-hourglass-end"></i> ${_blqN} HORÁRIO(S) BLOQ.</div>` + summary;
                 cell.innerHTML = `<div class="text-right text-xs font-black mb-1 ${dateStr===todayStr?'text-clinic-600':'text-slate-400'}">${dayLabel}</div><div class="cal-sum-wrap flex flex-col gap-[1px]">${summary}</div>`;
             }
         }
@@ -1315,6 +1324,17 @@ function openDayModal(dateStr, d, month, year) {
                 </div>`;
             }).join('');
         }
+        // Avisos de dia/horários bloqueados no topo da lista
+        const blqHtml = typeof bloqueioCardsHtml === 'function' ? bloqueioCardsHtml(dateStr) : '';
+        if (blqHtml) {
+            if (dayApps.length === 0) list.innerHTML = blqHtml;
+            else list.insertAdjacentHTML('afterbegin', blqHtml);
+        }
+        if (typeof diaBloqueado === 'function' && diaBloqueado(dateStr)) btnAgendarDia.style.display = 'none';
+    }
+    if (typeof renderBloqueioHeader === 'function') {
+        if (isHoliday) document.getElementById('bloqueio-btn-container').innerHTML = '';
+        else renderBloqueioHeader(dateStr);
     }
     document.getElementById('modal-day-details').classList.add('active');
 }
@@ -1605,6 +1625,11 @@ function confirmAgendar() {
     if (dObj.getDay() === 0) {
         showNotification('Bloqueio: Agendamentos aos domingos não são permitidos.', 'error');
         return;
+    }
+    {
+        const _apt = appointments.find(a => a.id == pendingAgendarId);
+        const _blq = (!_apt || _apt.data !== data) ? bloqueioAgendaMsg(data, _apt && _apt.hora) : null;
+        if (_blq) { showNotification(_blq, 'error'); return; }
     }
     if (!pendingAgendarId) return;
     const idx = appointments.findIndex(a => a.id == pendingAgendarId);
@@ -2964,6 +2989,11 @@ function confirmAgendarGrupo() {
 
         const horaInput = document.getElementById(`agendar-grupo-hora-${app.id}`);
         if (horaInput && horaInput.value) dateMap[`hora_${app.id}`] = horaInput.value;
+        {
+            const _h = (horaInput && horaInput.value) || app.hora || '';
+            const _blq = (app.data !== data || (app.hora || '') !== _h) ? bloqueioAgendaMsg(data, _h) : null;
+            if (_blq) { showNotification(_blq, 'error'); return; }
+        }
 
         const loteSel = document.getElementById(`agendar-grupo-lote-${app.id}`);
         const loteId = loteSel ? loteSel.value : '';

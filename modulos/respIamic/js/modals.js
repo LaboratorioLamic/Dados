@@ -355,6 +355,18 @@ function openDayDetails(dateStr) {
         </div>` });
     });
     cards.sort((a, b) => a.hora.localeCompare(b.hora));
+    const _diaBloq = !holidays[dateStr] && diaBloqueadoInfo(dateStr, agenda);
+    if (_diaBloq) cards.unshift({ hora: '', html: `
+        <div class="border border-red-200 rounded-xl p-4 bg-red-50 relative overflow-hidden">
+            <div class="absolute left-0 top-0 bottom-0 w-1.5 bg-red-400"></div>
+            <div class="pl-2 flex items-start gap-3">
+                <i class="fas fa-calendar-times text-red-500 mt-0.5"></i>
+                <div>
+                    <div class="font-black text-sm text-red-600 uppercase">Dia indisponível para marcação</div>
+                    <div class="text-[10px] font-bold text-red-500 mt-0.5">${_diaBloq.motivo ? `Justificativa: ${escapeHtmlBloqueio(_diaBloq.motivo)}` : 'Bloqueado pelo setor responsável'}${_diaBloq.por ? ` · por ${escapeHtmlBloqueio(_diaBloq.por)}` : ''}</div>
+                </div>
+            </div>
+        </div>` });
 
     list.innerHTML = cards.length
         ? cards.map(c => c.html).join('')
@@ -384,9 +396,55 @@ function openDayDetails(dateStr) {
 // Estado para controle de feriados
 let holidays = {};
 
+// Chave do cabeçalho: em feriado só informa (feriado vem do portal); nos
+// demais dias bloqueia/libera o dia inteiro para novas marcações, com justificativa.
 function toggleHolidayMode() {
-    // Feriados agora são definidos só no portal
-    showNotification('Feriados são definidos no portal: Administração › Feriados.', 'info');
+    const dateStr = _dataDoDayDetails();
+    if (holidays[dateStr]) {
+        showNotification('Feriados são definidos no portal: Administração › Feriados.', 'info');
+        return;
+    }
+    const agenda = currentAgenda();
+    if (diaBloqueadoInfo(dateStr, agenda)) {
+        delete blockedSlots[agenda.id][dateStr]._dia;
+        _podarBloqueios(agenda.id, dateStr);
+        _aposMudarBloqueio(dateStr);
+        return;
+    }
+    document.getElementById('blocked-day-date').innerText = dateStr.split('-').reverse().join('/');
+    document.getElementById('blocked-day-agenda').innerText = agenda.nome;
+    document.getElementById('blocked-day-motivo').value = '';
+    const ativos = appointments.filter(a => a.data === dateStr && a.status !== 'Cancelado').length;
+    const aviso = document.getElementById('blocked-day-aviso');
+    aviso.classList.toggle('hidden', !ativos);
+    aviso.innerText = ativos ? `Este dia já tem ${ativos} marcação(ões). Elas serão mantidas; o bloqueio só impede novas marcações.` : '';
+    document.getElementById('modal-blocked-day').classList.add('active');
+    setTimeout(() => document.getElementById('blocked-day-motivo').focus(), 50);
+}
+
+function closeBlockedDayModal() {
+    document.getElementById('modal-blocked-day').classList.remove('active');
+}
+
+function confirmBlockedDay() {
+    const dateStr = _dataDoDayDetails();
+    const agenda = currentAgenda();
+    const campo = document.getElementById('blocked-day-motivo');
+    const motivo = campo.value.trim();
+    if (!motivo) {
+        showNotification('Informe a justificativa antes de bloquear o dia.', 'warning');
+        campo.focus();
+        return;
+    }
+    if (!blockedSlots[agenda.id]) blockedSlots[agenda.id] = {};
+    if (!blockedSlots[agenda.id][dateStr]) blockedSlots[agenda.id][dateStr] = {};
+    blockedSlots[agenda.id][dateStr]._dia = {
+        motivo,
+        por: (typeof currentUser !== 'undefined' && currentUser && currentUser.fullName) || '',
+        em: new Date().toISOString()
+    };
+    closeBlockedDayModal();
+    _aposMudarBloqueio(dateStr);
 }
 
 function updateHolidayToggle(dateStr) {
@@ -395,7 +453,10 @@ function updateHolidayToggle(dateStr) {
     const icon = slider.querySelector('i');
     const scheduleBtn = document.querySelector('button[onclick*="openRecordModalWithDate"]');
     
-    if (holidays[dateStr]) {
+    const diaOff = !holidays[dateStr] && !!diaBloqueadoInfo(dateStr);
+    btn.title = holidays[dateStr] ? 'Feriado (definido no portal: Administração › Feriados)'
+        : diaOff ? 'Dia bloqueado — clique para liberar' : 'Bloquear o dia para novas marcações';
+    if (holidays[dateStr] || diaOff) {
         // Modo feriado ativo (vermelho) - bolinha à esquerda
         btn.classList.remove('bg-green-500', 'border-green-400/50');
         btn.classList.add('bg-red-500', 'border-red-400/50');
@@ -458,6 +519,10 @@ function setupHolidaysRealtimeListener() {
 // Bloqueio pontual: desabilita UM horário em UM dia de UMA agenda, sem fechar
 // o dia inteiro como o feriado faz. Estrutura: { agendaId: { data: { hora: true } } }
 const MSG_SLOT_BLOQUEADO = 'O horário está indisponível para marcação pois foi desabilitado pelo setor responsável. Em caso de dúvidas entrar em contato com o responsável';
+const MSG_DIA_BLOQUEADO = 'O dia está indisponível para marcação pois foi bloqueado pelo setor responsável. Em caso de dúvidas entrar em contato com o responsável';
+// O bloqueio do dia inteiro fica no mesmo nó, na chave especial `_dia`:
+// { agendaId: { data: { _dia: { motivo, por, em }, 'HH:MM': {...} } } }
+const CHAVE_DIA_BLOQUEADO = '_dia';
 
 let blockedSlots = {};
 
@@ -468,7 +533,20 @@ function _dataDoDayDetails() {
 
 function slotsBloqueados(dateStr, agenda) {
     const ag = agenda || currentAgenda();
-    return (blockedSlots[ag.id] || {})[dateStr] || {};
+    const { [CHAVE_DIA_BLOQUEADO]: _dia, ...horas } = (blockedSlots[ag.id] || {})[dateStr] || {};
+    return horas;
+}
+
+function diaBloqueadoInfo(dateStr, agenda) {
+    const ag = agenda || currentAgenda();
+    return ((blockedSlots[ag.id] || {})[dateStr] || {})[CHAVE_DIA_BLOQUEADO] || null;
+}
+
+// Mensagem do bloqueio que impede marcar em data/hora (dia inteiro ou horário)
+function msgBloqueio(dateStr, agenda) {
+    const dia = diaBloqueadoInfo(dateStr, agenda);
+    if (dia) return MSG_DIA_BLOQUEADO + (dia.motivo ? ` (Justificativa: ${dia.motivo})` : '');
+    return MSG_SLOT_BLOQUEADO;
 }
 
 // Grade completa de horários de início do dia — a mesma usada para agendar.
@@ -483,6 +561,7 @@ function gradeDoDia(dateStr, agenda) {
 // paciente pode começar em qualquer minuto, então vale o slot que o contém.
 function slotBloqueado(dateStr, horaInicio, agenda) {
     const ag = agenda || currentAgenda();
+    if (diaBloqueadoInfo(dateStr, ag)) return true;
     const bloqueados = slotsBloqueados(dateStr, ag);
     if (!Object.keys(bloqueados).length) return false;
     if (bloqueados[horaInicio]) return true;
@@ -507,8 +586,8 @@ function escapeHtmlBloqueio(txt) {
     return String(txt).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 }
 
-function avisarSlotBloqueado() {
-    showNotification(MSG_SLOT_BLOQUEADO, 'warning');
+function avisarSlotBloqueado(dateStr) {
+    showNotification(dateStr ? msgBloqueio(dateStr) : MSG_SLOT_BLOQUEADO, 'warning');
 }
 
 // Aviso imediato no formulário: ao escolher data/hora que cai em horário
@@ -520,7 +599,7 @@ function checarSlotBloqueadoForm() {
     const id = document.getElementById('reg-id').value;
     const original = id ? appointments.find(a => a.id == id) : null;
     if (original && original.data === data && original.horaInicio === hora) return;
-    avisarSlotBloqueado();
+    avisarSlotBloqueado(data);
 }
 
 function openBlockedSlotsModal() {
@@ -578,8 +657,7 @@ function toggleBlockedSlot(hora) {
     if (slotsBloqueados(dateStr, agenda)[hora]) {
         // Libera o horário e poda os nós que ficaram vazios
         delete blockedSlots[agenda.id][dateStr][hora];
-        if (!Object.keys(blockedSlots[agenda.id][dateStr]).length) delete blockedSlots[agenda.id][dateStr];
-        if (!Object.keys(blockedSlots[agenda.id]).length) delete blockedSlots[agenda.id];
+        _podarBloqueios(agenda.id, dateStr);
     } else {
         // Desabilitar um horário que já tem paciente marcado esconderia a marcação
         const marcados = appointments.filter(a =>
@@ -604,8 +682,18 @@ function toggleBlockedSlot(hora) {
         };
     }
 
+    _aposMudarBloqueio(dateStr);
+}
+
+// Remove nós que ficaram vazios depois de liberar um horário ou o dia
+function _podarBloqueios(agId, dateStr) {
+    if (blockedSlots[agId] && blockedSlots[agId][dateStr] && !Object.keys(blockedSlots[agId][dateStr]).length) delete blockedSlots[agId][dateStr];
+    if (blockedSlots[agId] && !Object.keys(blockedSlots[agId]).length) delete blockedSlots[agId];
+}
+
+function _aposMudarBloqueio(dateStr) {
     saveBlockedSlotsToFirebase();
-    renderBlockedSlotsList(dateStr);
+    if (document.getElementById('modal-blocked-slots')?.classList.contains('active')) renderBlockedSlotsList(dateStr);
     updateBlockedSlotsBadge(dateStr);
     openDayDetails(dateStr);
     renderCalendar();

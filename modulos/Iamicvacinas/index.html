@@ -1940,6 +1940,7 @@
                     <p id="day-details-date" class="text-[10px] text-clinic-400 font-bold uppercase tracking-widest"></p>
                 </div>
                 <div class="flex items-center gap-4">
+                    <div id="bloqueio-btn-container" class="flex items-center gap-2"></div>
                     <div id="holiday-btn-container"></div>
                     <button onclick="closeModals()"><i class="fas fa-times text-xl"></i></button>
                 </div>
@@ -1949,6 +1950,52 @@
             </div>
             <div class="p-4 dm-modal-footer shrink-0">
                 <button id="btn-agendar-dia" onclick="openRecordModalWithDate()" class="w-full bg-clinic-600 text-white font-black py-3 rounded-xl shadow-sm hover:bg-clinic-700 transition-all uppercase text-xs"><i class="fas fa-plus mr-2"></i> Agendar neste dia</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="modal-bloqueio-dia" class="modal fixed inset-0 bg-navy-900/90 backdrop-blur-md z-[120] justify-center items-center p-4">
+        <div class="bg-white rounded-[2rem] shadow-2xl w-full max-w-md overflow-hidden">
+            <div class="bg-navy-900 p-6 text-white flex justify-between items-center">
+                <div class="flex items-center gap-3">
+                    <div class="h-12 w-12 rounded-xl bg-white/10 flex items-center justify-center"><i class="fas fa-calendar-times text-xl"></i></div>
+                    <div>
+                        <h3 class="font-black uppercase tracking-tight text-lg">Bloquear dia</h3>
+                        <p id="bloqueio-dia-data" class="text-[10px] text-clinic-400 font-bold uppercase tracking-widest"></p>
+                    </div>
+                </div>
+                <button type="button" onclick="document.getElementById('modal-bloqueio-dia').classList.remove('active')" class="h-9 w-9 rounded-xl bg-white/10 hover:bg-white/20"><i class="fas fa-times"></i></button>
+            </div>
+            <div class="p-6">
+                <p class="text-[10px] font-black text-slate-500 uppercase tracking-widest">Impede novas marcações neste dia.</p>
+                <p id="bloqueio-dia-aviso" class="hidden mt-3 text-[11px] font-bold text-amber-700 bg-amber-50 border border-amber-200 rounded-xl p-3"></p>
+                <label for="bloqueio-dia-motivo" class="block mt-3 text-[10px] font-black text-slate-500 uppercase tracking-widest">Justificativa do bloqueio *</label>
+                <input type="text" id="bloqueio-dia-motivo" maxlength="200" placeholder="Ex.: Sem vacinador disponível" onkeydown="if(event.key==='Enter')confirmarBloqueioDia()" class="mt-1 w-full border border-slate-200 rounded-xl py-2.5 px-3 text-sm shadow-sm focus:ring-2 focus:ring-clinic-500 outline-none">
+                <div class="flex gap-2 mt-5">
+                    <button type="button" onclick="document.getElementById('modal-bloqueio-dia').classList.remove('active')" class="flex-1 border border-slate-200 font-black py-3 rounded-xl uppercase text-xs">Cancelar</button>
+                    <button type="button" onclick="confirmarBloqueioDia()" class="flex-1 bg-red-600 hover:bg-red-700 text-white font-black py-3 rounded-xl uppercase text-xs"><i class="fas fa-calendar-times mr-1"></i> Bloquear</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="modal-bloqueio-horas" class="modal fixed inset-0 bg-navy-900/90 backdrop-blur-md z-[120] justify-center items-center p-4">
+        <div class="bg-white rounded-[2rem] shadow-2xl w-full max-w-md overflow-hidden flex flex-col max-h-[90vh]">
+            <div class="bg-navy-900 p-6 text-white flex justify-between items-center shrink-0">
+                <div class="flex items-center gap-3">
+                    <div class="h-12 w-12 rounded-xl bg-white/10 flex items-center justify-center"><i class="fas fa-hourglass-half text-xl"></i></div>
+                    <div>
+                        <h3 class="font-black uppercase tracking-tight text-lg">Horários do dia</h3>
+                        <p id="bloqueio-horas-data" class="text-[10px] text-clinic-400 font-bold uppercase tracking-widest"></p>
+                    </div>
+                </div>
+                <button type="button" onclick="closeHorariosBloqueio()" class="h-9 w-9 rounded-xl bg-white/10 hover:bg-white/20"><i class="fas fa-times"></i></button>
+            </div>
+            <div class="p-6 overflow-y-auto">
+                <p class="text-[10px] font-black text-slate-500 uppercase tracking-widest">Desligue um horário para impedir novas marcações nele apenas neste dia.</p>
+                <label for="bloqueio-horas-motivo" class="block mt-3 text-[10px] font-black text-slate-500 uppercase tracking-widest">Justificativa do bloqueio *</label>
+                <input type="text" id="bloqueio-horas-motivo" maxlength="200" placeholder="Ex.: Equipamento em manutenção" class="mt-1 mb-4 w-full border border-slate-200 rounded-xl py-2.5 px-3 text-sm shadow-sm focus:ring-2 focus:ring-clinic-500 outline-none">
+                <div id="bloqueio-horas-list" class="flex flex-col gap-2"></div>
             </div>
         </div>
     </div>
@@ -2043,12 +2090,12 @@
                 <!-- Linha 2: 4 campos -->
                 <div class="col-span-1 md:col-span-1">
                     <label class="block text-[10px] font-black text-slate-400 uppercase mb-1">Data Agendada *</label>
-                    <input type="date" id="reg-data" required onchange="onRegDataChange(this)" onblur="onRegDataChange(this, true)" class="w-full border border-clinic-300 rounded-lg py-2 px-3 ring-2 ring-clinic-100 focus:ring-clinic-500 outline-none font-bold text-sm">
+                    <input type="date" id="reg-data" required onchange="onRegDataChange(this); checarBloqueioForm()" onblur="onRegDataChange(this, true)" class="w-full border border-clinic-300 rounded-lg py-2 px-3 ring-2 ring-clinic-100 focus:ring-clinic-500 outline-none font-bold text-sm">
                     <p id="sugestao-data" class="text-[9px] text-clinic-600 mt-1 hidden"><i class="fas fa-magic"></i> Aprazamento sugerido: <span id="span-sugestao-data" class="font-bold cursor-pointer underline" onclick="applySuggestedDate()"></span><span class="block text-amber-600"><i class="fas fa-hourglass-half"></i> Validade excepcional a partir de: <span id="span-sugestao-excepcional" class="font-bold"></span></span></p>
                 </div>
                 <div class="col-span-1 md:col-span-1">
                     <label class="block text-[10px] font-black text-slate-400 uppercase mb-1">Hora</label>
-                    <input type="time" id="reg-hora" class="w-full border border-slate-200 rounded-lg py-2 px-3 focus:ring-2 focus:ring-clinic-500 outline-none font-bold text-sm">
+                    <input type="time" id="reg-hora" onchange="checarBloqueioForm()" class="w-full border border-slate-200 rounded-lg py-2 px-3 focus:ring-2 focus:ring-clinic-500 outline-none font-bold text-sm">
                 </div>
                 <div class="col-span-1 md:col-span-1">
                     <label class="block text-[10px] font-black text-slate-400 uppercase mb-1">Valor</label>
@@ -4814,7 +4861,8 @@
                     <!-- SUB: LISTA DE USUÁRIOS -->
                     <div id="users-sub-lista">
                         <!-- Filtro Ativo/Inativo -->
-                        <div class="flex gap-1 mb-4 bg-slate-100 rounded-xl p-1 w-fit">
+                        <div class="flex flex-wrap items-center gap-2 mb-4">
+                        <div class="flex gap-1 bg-slate-100 rounded-xl p-1 w-fit">
                             <button id="btn-users-ativos" onclick="setUserStatusFilter('ativos')"
                                 class="px-4 py-1.5 rounded-lg text-xs font-black uppercase transition bg-navy-900 text-white shadow">
                                 <i class="fas fa-circle text-green-400 text-[8px] mr-1"></i> Ativos
@@ -4823,6 +4871,41 @@
                                 class="px-4 py-1.5 rounded-lg text-xs font-black uppercase transition text-slate-500 hover:bg-slate-200">
                                 <i class="fas fa-circle text-red-400 text-[8px] mr-1"></i> Inativos
                             </button>
+                        </div>
+                        <!-- Busca -->
+                        <div class="relative flex-1 min-w-[200px] max-w-sm">
+                            <i class="fas fa-search absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
+                            <input id="users-search" type="text" oninput="setUserSearch(this.value)" autocomplete="off"
+                                placeholder="Buscar nome, CPF ou login..."
+                                class="w-full pl-8 pr-8 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-navy-900 placeholder:text-slate-400 placeholder:font-semibold focus:outline-none focus:ring-2 focus:ring-blue-200 focus:border-blue-400 transition">
+                            <button id="users-search-clear" onclick="setUserSearch('', true)" class="hidden absolute right-2 top-1/2 -translate-y-1/2 h-5 w-5 rounded-full text-slate-400 hover:bg-slate-100 hover:text-slate-600 text-[10px]" title="Limpar"><i class="fas fa-times"></i></button>
+                        </div>
+                        <!-- Filtros (popover) -->
+                        <div class="relative" id="users-filter-wrap">
+                            <button id="users-filter-btn" onclick="toggleUserFilterPopover(event)"
+                                class="flex items-center gap-2 px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-black uppercase text-slate-600 hover:border-blue-300 hover:text-navy-900 transition shadow-sm">
+                                <i class="fas fa-sliders-h"></i> Filtros
+                                <span id="users-filter-count" class="hidden min-w-[18px] h-[18px] px-1 rounded-full bg-blue-600 text-white text-[9px] font-black flex items-center justify-center"></span>
+                            </button>
+                            <div id="users-filter-popover" onclick="event.stopPropagation()"
+                                class="hidden absolute left-0 mt-2 w-72 bg-white rounded-2xl border border-slate-100 shadow-2xl z-50 overflow-hidden">
+                                <div class="flex items-center justify-between px-4 py-3 border-b border-slate-100 bg-slate-50">
+                                    <span class="text-[10px] font-black uppercase tracking-wider text-navy-900"><i class="fas fa-filter text-blue-500 mr-1"></i> Filtrar usuários</span>
+                                    <button onclick="clearUserFilters()" class="text-[10px] font-black uppercase text-blue-600 hover:text-blue-800">Limpar</button>
+                                </div>
+                                <div class="p-4 space-y-4 max-h-80 overflow-y-auto">
+                                    <div>
+                                        <p class="text-[9px] font-black uppercase tracking-wider text-slate-400 mb-2">Grupo</p>
+                                        <div id="users-filter-grupos" class="flex flex-wrap gap-1.5"></div>
+                                    </div>
+                                    <div>
+                                        <p class="text-[9px] font-black uppercase tracking-wider text-slate-400 mb-2">Função</p>
+                                        <div id="users-filter-funcoes" class="flex flex-wrap gap-1.5"></div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <span id="users-result-count" class="text-[10px] font-bold text-slate-400 uppercase ml-auto"></span>
                         </div>
                         <div class="overflow-x-auto tbl-cards rounded-xl border border-slate-100 shadow-sm">
                             <table class="w-full text-left border-collapse">
@@ -5009,6 +5092,16 @@
                                                             <div>
                                                                 <p class="text-xs font-bold text-slate-700 leading-tight">Aplicar Vacina</p>
                                                                 <p class="text-[10px] text-slate-400 font-normal">Marca status como Aplicado</p>
+                                                            </div>
+                                                        </label>
+                                                        <label class="perm-label-row flex items-center gap-3 cursor-pointer">
+                                                            <input type="checkbox" class="perm-check sr-only" value="bloquear_agenda">
+                                                            <div class="perm-toggle w-8 h-4 rounded-full bg-slate-200 relative transition-colors shrink-0 ">
+                                                                <div class="perm-dot absolute top-0.5 left-0.5 w-3 h-3 rounded-full bg-white shadow"></div>
+                                                            </div>
+                                                            <div>
+                                                                <p class="text-xs font-bold text-slate-700 leading-tight">Bloquear Dias/Horários</p>
+                                                                <p class="text-[10px] text-slate-400 font-normal">Impede novas marcações no dia ou horário, com justificativa</p>
                                                             </div>
                                                         </label>
                                                     </div>
@@ -6075,6 +6168,7 @@
     <script src="scripts/unidades.js"></script>
     <script src="scripts/endereco.js"></script>
     <script src="scripts/appointments.js"></script>
+    <script src="scripts/bloqueios.js"></script>
     <script src="scripts/oportunidades.js"></script>
     <script src="scripts/rotina.js"></script>
     <script src="scripts/contatos.js"></script>

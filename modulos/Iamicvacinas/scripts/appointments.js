@@ -2166,6 +2166,14 @@ function saveRecord(e) {
         showNotification('Bloqueio: O dia selecionado está marcado como feriado.', 'error');
         return;
     }
+    // Dia/horário bloqueado pelo responsável — edição que mantém data e hora passa
+    {
+        const _hora = document.getElementById('reg-hora').value;
+        const _orig = id ? appointments.find(a => String(a.id) === String(id)) : null;
+        const _mesmo = _orig && _orig.data === dateVal && (_orig.hora || '') === (_hora || '');
+        const _blq = _mesmo ? null : bloqueioAgendaMsg(dateVal, _hora);
+        if (_blq) { showNotification(_blq, 'error'); return; }
+    }
 
     // Bloqueio de horário: se preenchido, deve ser entre 07:00 e 17:00
     {

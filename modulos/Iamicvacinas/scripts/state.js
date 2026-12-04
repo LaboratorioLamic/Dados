@@ -125,7 +125,7 @@ let _cpniImportRunning = false;
 
 // Permission labels
 const PERM_LABELS = {
-    agendar: 'Visualizar Agendamento', criar_agendamento: 'Agendar', aplicar: 'Aplicar', definir_feriados: 'Definir Feriados',
+    agendar: 'Visualizar Agendamento', criar_agendamento: 'Agendar', aplicar: 'Aplicar', definir_feriados: 'Definir Feriados', bloquear_agenda: 'Bloquear Dias/Horários',
     adicionar_paciente: 'Adicionar Paciente', editar_paciente: 'Editar Paciente',
     leitura_estoque: 'Leitura do Estoque', criar_produtos: 'Criar Produtos',
     edicao_lotes: 'Edição de Lotes', edicao_movimentacao: 'Edição de Movimentação',

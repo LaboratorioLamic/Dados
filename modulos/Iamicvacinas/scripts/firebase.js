@@ -52,6 +52,11 @@ function setupRealtimeSync() {
         holidays = montarFeriadosPortal(snap.val());
         if (_appReady) renderCalendar();
     });
+    db.ref('bloqueiosAgenda').on('value', snap => {
+        if (typeof receberBloqueiosAgenda !== 'function') return;
+        if (_appReady) receberBloqueiosAgenda(snap.val());
+        else bloqueiosAgenda = snap.val() || {};
+    });
     db.ref('vaccineLots').on('value', snap => {
         _fbReceber('vaccineLots', snap);
         if (_appReady) { updateExpiryBadge(); refreshAlmoxIfActive(); }

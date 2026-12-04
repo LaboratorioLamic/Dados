@@ -385,7 +385,8 @@ function renderMonthView() {
             ${holidayIcon}
             <span class="font-black text-sm ${textColor}">${day}</span>
             ${corpoDenso}
-            ${isHoliday ? '<span class="day-vagas text-[8px] font-black uppercase tracking-wider mt-auto text-red-400">Feriado</span>' : ''}
+            ${isHoliday ? '<span class="day-vagas text-[8px] font-black uppercase tracking-wider mt-auto text-red-400">Feriado</span>'
+                : diaBloqueadoInfo(dateStr, agenda) ? '<span class="day-vagas text-[8px] font-black uppercase tracking-wider mt-auto text-red-400"><i class="fas fa-calendar-times mr-0.5"></i>Bloqueado</span>' : ''}
             <div class="day-compact">${resumoMobile}</div>
         </div>`;
     }
@@ -528,7 +529,7 @@ function renderWeekView() {
                 style="top:${top}px;height:${(Math.max(fimDoSlot - m, 1) / 60) * WEEK_HOUR_PX}px"
                 ${dropOk ? `data-drop-data="${dateStr}" data-drop-hora="${hora}"` : ''}
                 ${selectable ? `onclick="openRecordModalWithDate('${dateStr}','${hora}')" title="Agendar às ${hora}"` : ''}
-                ${bloqueado ? `onclick="avisarSlotBloqueado()" title="Horário indisponível para marcação"` : ''}>
+                ${bloqueado ? `onclick="avisarSlotBloqueado('${dateStr}')" title="Horário indisponível para marcação"` : ''}>
                 ${selectable ? '<span class="week-slot-plus"><i class="fas fa-plus"></i></span>' : ''}
                 ${bloqueado ? '<i class="fas fa-hourglass-end week-slot-block-icon"></i>' : ''}
             </div>`;

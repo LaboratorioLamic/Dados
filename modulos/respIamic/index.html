@@ -1489,7 +1489,7 @@
                         <h3 class="font-black uppercase tracking-tight text-xl">Marcações do Dia</h3>
                         <p id="day-details-date" class="text-[10px] text-blue-400 font-bold uppercase tracking-widest">00/00/0000</p>
                     </div>
-                    <button id="btn-holiday-toggle" onclick="toggleHolidayMode()" title="Indicador de feriado (definido no portal: Administração › Feriados)" class="relative h-8 w-14 cursor-default bg-red-500 hover:bg-red-600 rounded-full transition-all duration-300 shadow-lg border-2 border-red-400/50">
+                    <button id="btn-holiday-toggle" onclick="toggleHolidayMode()" title="Bloquear o dia para novas marcações" class="relative h-8 w-14 bg-red-500 hover:bg-red-600 rounded-full transition-all duration-300 shadow-lg border-2 border-red-400/50">
                         <div id="holiday-toggle-slider" class="absolute top-0.5 left-0.5 h-7 w-7 bg-white rounded-full shadow-md transition-transform duration-300 flex items-center justify-center">
                             <i class="fas fa-calendar-times text-red-500 text-xs"></i>
                         </div>
@@ -1512,6 +1512,33 @@
                 <button onclick="closeModals(); openRecordModalWithDate(document.getElementById('day-details-date').innerText)" class="w-full bg-slate-100 text-navy-900 border border-slate-200 font-black py-4 rounded-xl shadow-sm hover:bg-slate-200 transition-all uppercase tracking-widest text-xs">
                     <i class="fas fa-plus mr-2"></i> Agendar neste dia
                 </button>
+            </div>
+        </div>
+    </div>
+
+    <div id="modal-blocked-day" class="modal fixed inset-0 bg-navy-900/90 backdrop-blur-md z-[110] justify-center items-center p-4">
+        <div class="bg-white rounded-[2rem] shadow-2xl w-full max-w-md overflow-hidden">
+            <div class="bg-navy-900 p-6 text-white flex justify-between items-center">
+                <div class="flex items-center gap-4">
+                    <div class="h-12 w-12 bg-white/10 rounded-xl flex items-center justify-center shrink-0">
+                        <i class="fas fa-calendar-times text-xl"></i>
+                    </div>
+                    <div>
+                        <h3 class="font-black uppercase tracking-tight text-lg">Bloquear Dia</h3>
+                        <p class="text-[10px] text-blue-400 font-bold uppercase tracking-widest"><span id="blocked-day-date">00/00/0000</span> · <span id="blocked-day-agenda"></span></p>
+                    </div>
+                </div>
+                <button onclick="closeBlockedDayModal()" class="h-9 w-9 bg-white/10 hover:bg-white/20 rounded-xl flex items-center justify-center transition-all shrink-0"><i class="fas fa-times text-xl"></i></button>
+            </div>
+            <div class="p-6">
+                <p class="text-[10px] font-bold text-slate-500 uppercase tracking-wider leading-relaxed">Impede novas marcações neste dia, nesta agenda.</p>
+                <p id="blocked-day-aviso" class="hidden mt-3 text-[11px] font-bold text-amber-700 bg-amber-50 border border-amber-200 rounded-xl p-3"></p>
+                <label for="blocked-day-motivo" class="block mt-3 text-[10px] font-black text-slate-500 uppercase tracking-widest">Justificativa do bloqueio *</label>
+                <input type="text" id="blocked-day-motivo" maxlength="200" placeholder="Ex.: Equipe reduzida" onkeydown="if(event.key==='Enter')confirmBlockedDay()" class="mt-1 w-full border border-slate-200 rounded-xl py-2.5 px-3 text-sm shadow-sm focus:ring-2 focus:ring-blue-500">
+                <div class="flex gap-2 mt-5">
+                    <button onclick="closeBlockedDayModal()" class="flex-1 border border-slate-200 font-black py-3 rounded-xl uppercase text-xs">Cancelar</button>
+                    <button onclick="confirmBlockedDay()" class="flex-1 bg-red-600 hover:bg-red-700 text-white font-black py-3 rounded-xl uppercase text-xs"><i class="fas fa-calendar-times mr-1"></i> Bloquear</button>
+                </div>
             </div>
         </div>
     </div>

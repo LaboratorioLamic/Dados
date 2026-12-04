@@ -13,6 +13,114 @@ function setUserStatusFilter(filter) {
     renderUsersList();
 }
 
+// ─── Busca + filtros (grupo/função) da lista de usuários ───
+let userSearchTerm = '';
+const userFilterGrupos = new Set();   // ids de grupo; '__admin' = Administrador Geral; '__none' = sem grupo
+const userFilterFuncoes = new Set();  // 'vendedor' | 'aplicador' | 'nenhuma'
+
+function _normUserTxt(s) {
+    return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+}
+
+function setUserSearch(val, focus) {
+    userSearchTerm = val || '';
+    const inp = document.getElementById('users-search');
+    if (inp && inp.value !== userSearchTerm) inp.value = userSearchTerm;
+    document.getElementById('users-search-clear')?.classList.toggle('hidden', !userSearchTerm);
+    if (focus) inp?.focus();
+    renderUsersList();
+}
+
+function _userFilterChip(label, active, onclick, color) {
+    const on = {
+        navy: 'bg-navy-900 text-white border-navy-900 shadow',
+        blue: 'bg-blue-600 text-white border-blue-600 shadow',
+        green: 'bg-green-600 text-white border-green-600 shadow',
+        slate: 'bg-slate-600 text-white border-slate-600 shadow'
+    }[color || 'navy'];
+    return `<button onclick="${onclick}" class="px-2.5 py-1 rounded-full border text-[10px] font-bold transition ${active ? on : 'bg-white text-slate-600 border-slate-200 hover:border-blue-300 hover:bg-blue-50'}">${active ? '<i class="fas fa-check text-[8px] mr-1"></i>' : ''}${label}</button>`;
+}
+
+function renderUserFilterPopover() {
+    const gEl = document.getElementById('users-filter-grupos');
+    const fEl = document.getElementById('users-filter-funcoes');
+    if (gEl) {
+        const grupos = [...appGroups].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+        gEl.innerHTML = [
+            _userFilterChip('Administrador Geral', userFilterGrupos.has('__admin'), "toggleUserFilter('grupo','__admin')"),
+            ...grupos.map(g => _userFilterChip(g.nome, userFilterGrupos.has(String(g.id)), `toggleUserFilter('grupo','${String(g.id).replace(/'/g, "\\'")}')`)),
+            _userFilterChip('Sem grupo', userFilterGrupos.has('__none'), "toggleUserFilter('grupo','__none')", 'slate')
+        ].join('');
+    }
+    if (fEl) {
+        fEl.innerHTML = [
+            _userFilterChip('Vendedor', userFilterFuncoes.has('vendedor'), "toggleUserFilter('funcao','vendedor')", 'blue'),
+            _userFilterChip('Aplicador', userFilterFuncoes.has('aplicador'), "toggleUserFilter('funcao','aplicador')", 'green'),
+            _userFilterChip('Nenhuma', userFilterFuncoes.has('nenhuma'), "toggleUserFilter('funcao','nenhuma')", 'slate')
+        ].join('');
+    }
+    const n = userFilterGrupos.size + userFilterFuncoes.size;
+    const badge = document.getElementById('users-filter-count');
+    if (badge) { badge.textContent = n; badge.classList.toggle('hidden', !n); }
+    const btn = document.getElementById('users-filter-btn');
+    if (btn) {
+        btn.classList.toggle('border-blue-400', !!n);
+        btn.classList.toggle('text-navy-900', !!n);
+    }
+}
+
+function toggleUserFilter(tipo, val) {
+    const set = tipo === 'grupo' ? userFilterGrupos : userFilterFuncoes;
+    set.has(val) ? set.delete(val) : set.add(val);
+    renderUserFilterPopover();
+    renderUsersList();
+}
+
+function clearUserFilters() {
+    userFilterGrupos.clear();
+    userFilterFuncoes.clear();
+    renderUserFilterPopover();
+    renderUsersList();
+}
+
+function toggleUserFilterPopover(ev) {
+    ev?.stopPropagation();
+    const pop = document.getElementById('users-filter-popover');
+    if (!pop) return;
+    const opening = pop.classList.contains('hidden');
+    if (opening) renderUserFilterPopover();
+    pop.classList.toggle('hidden', !opening);
+}
+
+document.addEventListener('click', e => {
+    const pop = document.getElementById('users-filter-popover');
+    if (pop && !pop.classList.contains('hidden') && !document.getElementById('users-filter-wrap')?.contains(e.target)) pop.classList.add('hidden');
+});
+document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') document.getElementById('users-filter-popover')?.classList.add('hidden');
+});
+
+function _userPassesFilters(u) {
+    if (userSearchTerm) {
+        const q = _normUserTxt(userSearchTerm.trim());
+        const qDig = q.replace(/\D/g, '');
+        const hay = _normUserTxt([u.nome, u.dadosLogin, '@' + (u.dadosLogin || ''), u.cpf].join(' '));
+        const cpfDig = String(u.cpf || '').replace(/\D/g, '');
+        if (!hay.includes(q) && !(qDig && cpfDig.includes(qDig))) return false;
+    }
+    if (userFilterGrupos.size) {
+        const key = u.isAdmin ? '__admin' : (u.grupoId != null && u.grupoId !== '' && appGroups.some(g => g.id == u.grupoId) ? String(u.grupoId) : '__none');
+        if (!userFilterGrupos.has(key)) return false;
+    }
+    if (userFilterFuncoes.size) {
+        const ok = (userFilterFuncoes.has('vendedor') && u.isVendedor)
+            || (userFilterFuncoes.has('aplicador') && u.isAplicador)
+            || (userFilterFuncoes.has('nenhuma') && !u.isVendedor && !u.isAplicador);
+        if (!ok) return false;
+    }
+    return true;
+}
+
 function renderUsersList() {
     const tbody = document.getElementById('users-table-body');
     if (!tbody) return;
@@ -23,8 +131,11 @@ function renderUsersList() {
     }
     const canEditUsers = isCurrentUserAdmin() || hasPerm('criar_editar_usuarios');
     const filteredUsers = appUsers.filter(u =>
-        userStatusFilter === 'inativos' ? u.ativo === false : u.ativo !== false
+        (userStatusFilter === 'inativos' ? u.ativo === false : u.ativo !== false) && _userPassesFilters(u)
     );
+    const cnt = document.getElementById('users-result-count');
+    if (cnt) cnt.textContent = `${filteredUsers.length} usuário${filteredUsers.length !== 1 ? 's' : ''}`;
+    const hasFilters = !!userSearchTerm || userFilterGrupos.size || userFilterFuncoes.size;
     const sortedUsers = [...filteredUsers].sort((a, b) => {
         const gA = appGroups.find(g => g.id == a.grupoId)?.nome || (a.isAdmin ? '\x00' : '\xFF');
         const gB = appGroups.find(g => g.id == b.grupoId)?.nome || (b.isAdmin ? '\x00' : '\xFF');
@@ -33,7 +144,7 @@ function renderUsersList() {
         return a.nome.localeCompare(b.nome, 'pt-BR', { sensitivity: 'base' });
     });
     if (sortedUsers.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="8" class="p-6 text-center text-slate-400 text-sm font-bold">Nenhum usuário ${userStatusFilter === 'inativos' ? 'inativo' : 'ativo'}.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="8" class="p-6 text-center text-slate-400 text-sm font-bold">${hasFilters ? 'Nenhum usuário encontrado com os filtros aplicados.' : `Nenhum usuário ${userStatusFilter === 'inativos' ? 'inativo' : 'ativo'}.`}</td></tr>`;
         return;
     }
     sortedUsers.forEach(u => {
@@ -332,7 +443,7 @@ function confirmDeleteUser() {
 // ─── CRUD GRUPOS ──────────────────────────────────────────────────────────────
 
 const _CAT_COLORS = {
-    agendar: 'blue', criar_agendamento: 'blue', aplicar: 'blue', definir_feriados: 'blue',
+    agendar: 'blue', criar_agendamento: 'blue', aplicar: 'blue', definir_feriados: 'blue', bloquear_agenda: 'blue',
     adicionar_paciente: 'emerald', editar_paciente: 'emerald',
     leitura_estoque: 'violet', criar_produtos: 'violet', edicao_lotes: 'violet', edicao_movimentacao: 'violet',
     baixar_pdf: 'orange',

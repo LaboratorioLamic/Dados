@@ -74,7 +74,7 @@ function validateAppointment(dataObj) {
     if (dataObj.status !== 'Cancelado' && slotBloqueado(dataObj.data, dataObj.horaInicio, agenda)) {
         const original = appointments.find(a => a.id == dataObj.id);
         if (!original || original.data !== dataObj.data || original.horaInicio !== dataObj.horaInicio) {
-            return MSG_SLOT_BLOQUEADO;
+            return msgBloqueio(dataObj.data, agenda);
         }
     }
 
