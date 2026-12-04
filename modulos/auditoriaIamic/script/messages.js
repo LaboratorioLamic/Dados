@@ -427,8 +427,8 @@ function msgBackToList() {
 // Lista de conversas
 // ---------------------------------------------------------------------------
 function _threadTitle(thread) {
-    // Título personalizado tem prioridade
-    if (thread.titulo && String(thread.titulo).trim()) return String(thread.titulo).trim();
+    // Título personalizado tem prioridade — só em grupos; conversa individual sempre mostra o nome do outro usuário
+    if (_isGrupo(thread) && thread.titulo && String(thread.titulo).trim()) return String(thread.titulo).trim();
     const me = _me();
     // Nomes dos outros participantes
     const others = (thread.participants || []).filter(p => String(p) !== (me && me.id));
@@ -449,7 +449,12 @@ function _threadTitle(thread) {
     if (names.length <= 2) return names.join(', ');
     return `${names[0]}, ${names[1]} +${names.length - 2}`;
 }
-function _isOwner(t) { const me = _me(); return me && t && t.createdBy && String(t.createdBy.id) === me.id; }
+// Conversa individual: os dois participantes gerenciam (sem dono)
+function _isOwner(t) {
+    const me = _me(); if (!me || !t) return false;
+    if (!_isGrupo(t)) return (t.participants || []).some(p => String(p) === me.id);
+    return !!(t.createdBy && String(t.createdBy.id) === me.id);
+}
 // Administrador da conversa (definido pelo dono pela coroa): gerencia participantes e escrita
 function _isThreadAdmin(t, id) { return !!(t && t.admins && t.admins[String(id)]); }
 function _souAdminConversa(t) { const me = _me(); return !!me && (_isOwner(t) || _isThreadAdmin(t, me.id)); }
@@ -601,7 +606,9 @@ async function _postSystem(threadId, texto) {
 // Grupo = mais de 2 membros; com 2 é conversa individual (estilo WhatsApp).
 // Criado como grupo (tipo 'grupo') continua grupo mesmo se sair gente e
 // sobrarem 2 — senão viraria "conversa" e seria reaberto como individual.
-function _isGrupo(t) { return t.tipo === 'grupo' || (t.participants || []).length > 2; }
+// Busca sem acento e sem caixa
+function _msgNorm(s) { return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim(); }
+function _isGrupo(t) { return t.tipo === 'grupo' || new Set((t.participants || []).map(String)).size > 2; }
 let _listaAba = (() => { try { return localStorage.getItem('msgListaAba') || 'grupos'; } catch (_) { return 'grupos'; } })();
 function msgSetListaAba(aba) {
     _listaAba = aba === 'conversas' ? 'conversas' : 'grupos';
@@ -632,7 +639,9 @@ function _renderThreadList() {
     if (!box) return;
     const all = _visibleThreads();
     _renderSubTabs(all);
-    const list = all.filter(t => _isGrupo(t) === (_listaAba === 'grupos'));
+    const q = _msgNorm(document.getElementById('msgListaBusca')?.value || '');
+    const list = all.filter(t => _isGrupo(t) === (_listaAba === 'grupos') && (!q || _msgNorm(_threadTitle(t)).includes(q)));
+    if (!list.length && q) { box.innerHTML = `<div class="msg-empty"><i class="fas fa-magnifying-glass"></i><p>Nada encontrado para "${_esc(q)}".</p></div>`; return; }
     if (!list.length) {
         box.innerHTML = `<div class="msg-empty"><i class="fas ${_listaAba === 'grupos' ? 'fa-users' : 'fa-comment-dots'}"></i><p>${_listaAba === 'grupos' ? 'Nenhum grupo ainda.' : 'Nenhuma conversa ainda.'}<br>Toque em <i class="fas fa-pen-to-square"></i> para começar.</p></div>`;
         return;
@@ -687,11 +696,12 @@ function _renderThread(threadId) {
     if (!t) { msgBackToList(); return; }
     const me = _me();
     const owner = _isOwner(t);
-    // Título (dono pode renomear -> ícone de lápis)
+    const grupo = _isGrupo(t);
+    // Título (dono do grupo pode renomear; conversa individual sempre mostra o nome do contato)
     const titleEl = document.getElementById('msgThreadTitle');
     titleEl.textContent = _threadTitle(t);
-    titleEl.classList.toggle('editable', owner);
-    titleEl.onclick = owner ? msgEditTitle : null;
+    titleEl.classList.toggle('editable', owner && grupo);
+    titleEl.onclick = owner && grupo ? msgEditTitle : null;
     const nParts = (t.participants || []).length;
     document.getElementById('msgThreadSub').textContent =
         `${nParts} participante${nParts !== 1 ? 's' : ''} · ${(t.participants || []).map(_userName).join(', ')}`;
@@ -700,7 +710,7 @@ function _renderThread(threadId) {
     const acts = document.getElementById('msgThreadActions');
     acts.innerHTML = `
         ${owner ? `<button class="msg-icon-btn" title="Configurações da conversa" onclick="msgOpenConfig()"><i class="fas fa-gear"></i></button>` : ''}
-        <button class="msg-icon-btn" title="Participantes" onclick="msgOpenMembers()"><i class="fas fa-users"></i></button>
+        ${grupo ? `<button class="msg-icon-btn" title="Participantes" onclick="msgOpenMembers()"><i class="fas fa-users"></i></button>` : ''}
         <button class="msg-icon-btn" title="Sair da conversa" onclick="msgLeaveThread()"><i class="fas fa-right-from-bracket"></i></button>
         ${owner ? `<button class="msg-icon-btn msg-icon-btn--danger" title="Apagar conversa (para todos)" onclick="msgDeleteThread()"><i class="fas fa-trash-can"></i></button>` : ''}`;
 
@@ -1338,9 +1348,11 @@ function _renderNovaLista() {
 }
 function _threadDireta(uid) {
     const me = _me(); if (!me) return null;
+    // ids únicos (participants pode vir repetido ou numérico); a lista já vem da mais recente para a mais antiga
+    const alvo = String(uid);
     return _visibleThreads().find(t => {
-        const p = (t.participants || []).map(String);
-        return !_isGrupo(t) && p.length === 2 && p.includes(me.id) && p.includes(String(uid));
+        const p = new Set((t.participants || []).map(String));
+        return !_isGrupo(t) && p.has(me.id) && p.has(alvo) && (p.size === 2 || alvo === me.id);
     }) || null;
 }
 function msgAbrirDireta(uid) {
@@ -1537,6 +1549,17 @@ async function msgLeaveThread() {
     if (!me || !t) return;
     const owner = _isOwner(t);
     const others = (t.participants || []).filter(p => String(p) !== me.id);
+
+    // Conversa individual: quem sai apaga a conversa para os dois
+    if (!_isGrupo(t)) {
+        if (!(await _msgConfirm({ title: 'Sair da conversa', text: 'Ao sair, esta conversa será apagada para os dois participantes. Esta ação não pode ser desfeita.', icon: 'fa-right-from-bracket', confirmLabel: 'Sair e apagar', danger: true }))) return;
+        try {
+            await _removeThread(_activeThreadId);
+            msgBackToList();
+            _toast('Conversa apagada.', 'success');
+        } catch (e) { _toast('Erro ao sair: ' + (e.message || e), 'error'); }
+        return;
+    }
 
     // Dono NÃO pode sair enquanto houver outros participantes:
     // precisa transferir a liderança antes.
@@ -1842,7 +1865,7 @@ async function _postVirouGrupo(threadId, extra) {
 async function msgAddMember(userId) {
     const t = _threads[_activeThreadId];
     const me = _me();
-    if (!t || !me) return;
+    if (!t || !me || !_isGrupo(t)) return;   // conversa individual não vira grupo
     if ((t.participants || []).some(p => String(p) === String(userId))) return;
     const threadId = _activeThreadId;
     const extra = await _confirmarVirarGrupo(t, [String(userId)]);
@@ -1860,7 +1883,7 @@ async function msgAddMemberLote(tipo, idx) {
     const t = _threads[_activeThreadId];
     const me = _me();
     const lote = (_addLotes[tipo] || [])[idx];
-    if (!t || !me || !lote) return;
+    if (!t || !me || !lote || !_isGrupo(t)) return;
     const [nome] = lote;
     const novos = lote[1].filter(id => !(t.participants || []).some(p => String(p) === String(id)));
     if (!novos.length) { _toast(`Todos de "${nome}" já estão na conversa.`, 'info'); return; }
@@ -2586,7 +2609,7 @@ document.addEventListener('keydown', (e) => {
 Object.assign(window, {
     msgToggleDrawer, msgOpenDrawer, msgCloseDrawer, msgBackToList,
     msgOpenComposer, msgSendNew, msgSendReply,
-    msgSetListaAba, msgAbrirDireta, msgOpenNovoGrupo, _renderNovaLista,
+    msgSetListaAba, msgFiltrarLista: () => _renderThreadList(), msgAbrirDireta, msgOpenNovoGrupo, _renderNovaLista,
     msgToggleGrupoSel, msgToggleGrupoSelLote, msgCriarGrupoSel,
     msgOpenThread, msgLeaveThread, msgDeleteThread,
     msgOpenMutePopover, msgCloseMutePopover, msgPickMute,

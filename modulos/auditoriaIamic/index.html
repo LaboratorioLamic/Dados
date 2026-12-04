@@ -367,6 +367,7 @@
 
             <!-- LISTA DE CONVERSAS -->
             <section class="msg-view" id="msgViewList">
+                <div class="msg-lista-busca"><i class="fas fa-magnifying-glass"></i><input type="search" id="msgListaBusca" placeholder="Buscar por nome..." autocomplete="off" oninput="msgFiltrarLista()"></div>
                 <div class="msg-subtabs" id="msgSubTabs">
                     <button type="button" class="msg-subtab" data-aba="grupos" onclick="msgSetListaAba('grupos')"><i class="fas fa-users"></i> Grupos <span class="msg-subtab-badge"></span></button>
                     <button type="button" class="msg-subtab" data-aba="conversas" onclick="msgSetListaAba('conversas')"><i class="fas fa-user"></i> Conversas <span class="msg-subtab-badge"></span></button>

@@ -1069,6 +1069,10 @@ body.dark-mode .msg-ctx-it:hover { background: #1e293b; }
 
 /* ---------- Subabas Grupos / Conversas ---------- */
 .msg-subtabs { display: flex; gap: 6px; padding: 10px 10px 0; }
+.msg-lista-busca { position: relative; margin: 10px 10px 0; }
+.msg-lista-busca i { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: #94a3b8; font-size: 13px; pointer-events: none; }
+.msg-lista-busca input { width: 100%; box-sizing: border-box; padding: 8px 12px 8px 34px; border: 1px solid #e2e8f0; border-radius: 999px; font-size: 13px; outline: none; background: #f8fafc; }
+.msg-lista-busca input:focus { border-color: #2563eb; background: #fff; }
 .msg-subtab {
     flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
     height: 34px; border: 1px solid var(--border); border-radius: var(--r-full);
