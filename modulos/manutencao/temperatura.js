@@ -258,6 +258,9 @@ function tempRender() {
       return n ? { cls: 'pend', txt: `<i class="fas fa-circle-exclamation"></i> ${n} dia${n > 1 ? 's' : ''} pendente${n > 1 ? 's' : ''}` } : { cls: 'ok', txt: '<i class="fas fa-check"></i> completo' };
     }
     if (e.obrigatorio === false) { const n = ['manha', 'tarde'].filter(t => _tLeitura(e.id, hoje, t)?.atual != null).length; return { cls: 'rot', txt: `<i class="fas fa-truck"></i> sob rotina${n ? ' · ' + n + ' hoje' : ''}` }; }
+    // retroativo pendente (dias anteriores a hoje) tem prioridade sobre o status de hoje
+    const nRetro = pendUn.filter(p => p.equip.id === e.id && p.iso < hoje).length;
+    if (nRetro) return { cls: 'pend', txt: `<i class="fas fa-circle-exclamation"></i> ${nRetro} retroativo${nRetro > 1 ? 's' : ''} pendente${nRetro > 1 ? 's' : ''}` };
     if (!_tDiaUtil(ag.getFullYear(), ag.getMonth(), ag.getDate())) return { cls: 'ok', txt: '<i class="fas fa-mug-hot"></i> sem leitura hoje' };
     const f = ['manha', 'tarde'].filter(t => !_tOk(_tLeitura(e.id, hoje, t)));
     if (!f.length) return { cls: 'ok', txt: '<i class="fas fa-check"></i> completo' };
