@@ -409,8 +409,8 @@ async function _tDesenharGrafico() {
       { label: 'Tarde', data: tar, borderColor: '#f4a261', backgroundColor: '#f4a261', tension: .3, pointRadius: 3, spanGaps: rotina },
       { label: 'Máx', data: dias.map(() => e.max), borderColor: '#e63946', borderDash: [6, 4], pointRadius: 0, borderWidth: 1.5 },
       { label: 'Mín', data: dias.map(() => e.min), borderColor: '#2a9d8f', borderDash: [6, 4], pointRadius: 0, borderWidth: 1.5 },
-      // limite crítico (média ± 3 desvios): só o lado do qual algum valor se aproximou (passou de ± 2 desvios): acima/abaixo disso exige observação
-      ...(_tLimCrit(e, T_K_EXTREMO) || []).map((v, i) => [v, i]).filter(([, i]) => perto[i]).map(([v, i]) => ({ label: (i && perto[0]) ? '_crit_max' : 'Limite crítico', grupo: 'Limite crítico', data: dias.map(() => v), borderColor: '#9d0208', borderDash: [2, 3], pointRadius: 0, borderWidth: 1.5 })),
+      // limite crítico da temperatura atual (média ± DP atual): só o lado que algum valor alcançou
+      ...(_tLimCrit(e, T_K_ATUAL) || []).map((v, i) => [v, i]).filter(([, i]) => perto[i]).map(([v, i]) => ({ label: (i && perto[0]) ? '_crit_max' : 'Limite crítico', grupo: 'Limite crítico', data: dias.map(() => v), borderColor: '#9d0208', borderDash: [2, 3], pointRadius: 0, borderWidth: 1.5 })),
       // faixa mín–máx registrada em cada turno (área na cor do turno)
       // manhã: azul sólido; tarde: laranja tracejado — cores e bordas distintas para destacar uma da outra
       ...[['manha', 'Manhã', '0,150,199', [], .22], ['tarde', 'Tarde', '231,111,31', [5, 4], .20]].flatMap(([t, grupo, c, dash, a]) => [
