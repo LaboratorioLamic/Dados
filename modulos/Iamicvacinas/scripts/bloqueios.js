@@ -122,19 +122,27 @@ function bloqueioCardsHtml(dateStr) {
             </div>
         </div>`;
     }
-    Object.keys(horasBloqueadas(dateStr)).sort().forEach(hora => {
-        const info = horasBloqueadas(dateStr)[hora] || {};
-        html += `<div class="border border-red-200 rounded-xl p-3 bg-red-50 relative overflow-hidden">
-            <div class="absolute left-0 top-0 bottom-0 w-1.5 bg-red-400"></div>
-            <div class="pl-2 flex items-start gap-3">
-                <i class="fas fa-hourglass-end text-red-500 mt-0.5"></i>
-                <div>
-                    <div class="font-black text-sm text-red-600 uppercase">${hora} | Horário indisponível</div>
-                    <div class="text-[10px] font-bold text-red-500 mt-0.5">${info.motivo ? `Justificativa: ${_blqEsc(info.motivo)}` : 'Bloqueado pelo setor responsável'}${info.por ? ` · por ${_blqEsc(info.por)}` : ''}</div>
-                </div>
-            </div>
-        </div>`;
+    // Agrupa horários consecutivos com mesma justificativa em faixas (07:00–11:30)
+    const horas = horasBloqueadas(dateStr);
+    const faixas = [];
+    Object.keys(horas).sort().forEach(hora => {
+        const info = horas[hora] || {};
+        const m = _blqMin(hora);
+        const ult = faixas[faixas.length - 1];
+        if (ult && ult.fim === m && ult.motivo === (info.motivo || '') && ult.por === (info.por || '')) ult.fim = m + BLQ_PASSO_MIN;
+        else faixas.push({ ini: m, fim: m + BLQ_PASSO_MIN, motivo: info.motivo || '', por: info.por || '' });
     });
+    if (!faixas.length) return html;
+    html += `<div class="border border-red-200 rounded-xl p-3 bg-red-50 relative overflow-hidden">
+        <div class="absolute left-0 top-0 bottom-0 w-1.5 bg-red-400"></div>
+        <div class="pl-2">
+            <div class="flex items-center gap-2 font-black text-xs text-red-600 uppercase mb-1.5"><i class="fas fa-hourglass-end"></i> Horários indisponíveis</div>
+            ${faixas.map(f => `<div class="text-[11px] text-red-600 leading-snug">
+                <span class="font-black">${_blqHHMM(f.ini)}–${_blqHHMM(f.fim)}</span>
+                <span class="font-bold text-red-500">· ${f.motivo ? _blqEsc(f.motivo) : 'Bloqueado pelo setor responsável'}${f.por ? ` <span class="opacity-70">(${_blqEsc(f.por)})</span>` : ''}</span>
+            </div>`).join('')}
+        </div>
+    </div>`;
     return html;
 }
 

@@ -520,6 +520,27 @@ function renderWeekly() {
         </div>`;
     }).join('');
 
+    // Faixas vermelhas: dia inteiro ou horários bloqueados (bloqueios.js)
+    const blockedHtml = d => {
+        if (d.closed || typeof diaBloqueado !== 'function') return '';
+        const bg = _isDark ? 'rgba(239,68,68,.18)' : 'rgba(254,226,226,.85)';
+        const stripe = `repeating-linear-gradient(45deg,${bg},${bg} 6px,transparent 6px,transparent 12px)`;
+        const dia = diaBloqueado(d.dateStr);
+        if (dia) return `<div class="absolute inset-0 pointer-events-none flex justify-center pt-2" style="background:${stripe};border-left:3px solid #ef4444;" title="${_blqEsc(dia.motivo || 'Dia bloqueado')}">
+            <span class="text-[9px] font-black uppercase text-red-600 h-fit px-1.5 py-0.5 rounded" style="background:${_isDark ? '#450a0a' : '#fee2e2'}"><i class="fas fa-calendar-times"></i> Dia bloqueado</span></div>`;
+        const horas = horasBloqueadas(d.dateStr);
+        const ini0 = WK_START_HOUR * 60, fim0 = WK_END_HOUR * 60;
+        return Object.keys(horas).sort().map(h => {
+            const m = _blqMin(h);
+            if (m === null || m < ini0 || m >= fim0) return '';
+            const top = (m - ini0) * _wkPxPerMin();
+            const hgt = Math.min(BLQ_PASSO_MIN, fim0 - m) * _wkPxPerMin();
+            const mot = (horas[h] || {}).motivo || 'Horário bloqueado';
+            return `<div class="absolute left-0 right-0 pointer-events-none flex items-start px-1 overflow-hidden" style="top:${top}px;height:${hgt}px;background:${stripe};border-left:3px solid #ef4444;" title="${_blqEsc(h + ' · ' + mot)}">
+                <span class="text-[8px] font-black uppercase text-red-600 truncate"><i class="fas fa-hourglass-end"></i> ${h} bloqueado</span></div>`;
+        }).join('');
+    };
+
     // Linha "agora"
     const nowMin = new Date().getHours() * 60 + new Date().getMinutes();
     const showNow = nowMin >= WK_START_HOUR * 60 && nowMin <= WK_END_HOUR * 60;
@@ -557,6 +578,7 @@ function renderWeekly() {
                 <div class="relative" style="height:${gridH}px;background:${C.gutter};">${hoursCol}</div>
                 ${visDays.map(d => `<div class="relative" style="height:${gridH}px;border-left:1px solid ${C.line};${d.closed ? `background:repeating-linear-gradient(45deg,${C.closed},${C.closed} 6px,transparent 6px,transparent 12px);` : ''}">
                     <div class="absolute inset-0">${gridLines}</div>
+                    ${blockedHtml(d)}
                     ${dropZones(d)}
                     ${d.groups.filter(g => g.min != null).map(g => groupCardHtml(d, g)).join('')}
                     ${d.isToday && showNow ? `<div class="absolute left-0 right-0 pointer-events-none" style="top:${nowTop}px;border-top:2px solid #ef4444;">
