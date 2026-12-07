@@ -3730,21 +3730,26 @@
     });
     // Arrastar e soltar: links dentro do módulo e módulos entre si; grava ordem 0..n (o menu lateral acompanha ao vivo).
     const arrastavel = (cont, sel, salvar) => {
-      let pego = null;
+      let pego = null, antes = '';
+      const ordemAtual = () => $$(sel, cont).map((x) => x.dataset.lid || x.dataset.card).join('|');
+      // Grava no fim do arraste (o drop não dispara quando se solta sobre o próprio item).
+      const gravar = async () => {
+        if (ordemAtual() === antes) return;
+        antes = ordemAtual();
+        try { await salvar($$(sel, cont)); } catch (err) { toast(traduz(err)); admModulos(el); }
+      };
       $$(sel, cont).forEach((it) => {
         const alca = $('.arrasta', it);
-        alca.ondragstart = (e) => { pego = it; it.classList.add('arrastando'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setDragImage(it, 20, 20); };
-        alca.ondragend = () => { it.classList.remove('arrastando'); pego = null; };
+        alca.ondragstart = (e) => { pego = it; antes = ordemAtual(); it.classList.add('arrastando'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setDragImage(it, 20, 20); };
+        alca.ondragend = () => { it.classList.remove('arrastando'); pego = null; gravar(); };
         it.ondragover = (e) => {
-          if (!pego || pego === it || pego.parentNode !== it.parentNode) return;
+          if (!pego || pego.parentNode !== it.parentNode) return;
           e.preventDefault();
+          if (pego === it) return;
           const r = it.getBoundingClientRect();
           it.parentNode.insertBefore(pego, e.clientY < r.top + r.height / 2 ? it : it.nextSibling);
         };
-        it.ondrop = async (e) => {
-          e.preventDefault();
-          try { await salvar($$(sel, cont)); } catch (err) { toast(traduz(err)); admModulos(el); }
-        };
+        it.ondrop = (e) => { e.preventDefault(); gravar(); };
       });
     };
     $$('[data-lmod]', el).forEach((tb) => arrastavel(tb, 'tr[data-lid]', (trs) => {
