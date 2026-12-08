@@ -431,7 +431,7 @@
     ouvirAvisos();
     iniciarTemperatura();
     iniciarComercial();
-    iniciarUnilamic();
+    iniciarUnilamic(); iniciarReunioes();
     window.onhashchange = rotear;
     await rotear();
     // não aguarda: a troca de senha e a fila de avisos esperam o usuário, e o loader só sai quando entrar() termina
@@ -611,7 +611,7 @@
   const ouvirT = (p, cb) => { const r = ref(p); const h = r.on('value', (sn) => cb(sn.val()), () => cb(null)); return () => r.off('value', h); };
   const ehLinkTemp = (url) => /#temperatura\b/.test(urlLink(url || ''));
   // Bolinha única por link/aba: Temperatura, Comercial e UniLAMIC acendem juntos sem um apagar o outro.
-  const linkPend = (url) => (TS_.n > 0 && ehLinkTemp(url)) || (CS_.n > 0 && ehLinkComercial(url)) || (US_.n > 0 && ehLinkUni(url));
+  const linkPend = (url) => (TS_.n > 0 && ehLinkTemp(url)) || (CS_.n > 0 && ehLinkComercial(url)) || (US_.n > 0 && ehLinkUni(url)) || (RS_.n > 0 && ehLinkReu(url));
   function marcarPend() {
     $$('.lat-item[data-mod]').forEach((b) => {
       const m = (S.mods || []).find((x) => x.id === b.dataset.mod);
@@ -697,6 +697,26 @@
     CS_.off = () => { r.off('value', h); removeEventListener('storage', st); };
   }
   function pararComercial() { CS_.off?.(); CS_.off = null; CS_.n = 0; marcarComercial(); }
+
+  // Reuniões (Auditoria): o sino de reuniões grava em localStorage('reunioesSino') avisos não lidos
+  // + reuniões de hoje; acende a bolinha no link da Auditoria que abre em #reunioes.
+  const RS_ = { n: 0, off: null };
+  const ehLinkReu = (url) => /auditoriaIamic\/[^#]*#reunioes/i.test(urlLink(url || ''));
+  function iniciarReunioes() {
+    pararReunioes();
+    if (!S.me) return;
+    const calc = () => {
+      let n = 0;
+      try { const v = JSON.parse(localStorage.getItem('reunioesSino')); if (typeof v?.n === 'number') n = v.n; } catch {}
+      RS_.n = n; marcarPend();
+    };
+    const st = (ev) => { if (ev.key === 'reunioesSino') calc(); };
+    addEventListener('storage', st);
+    const t = setInterval(calc, 30 * 1000);   // a Auditoria aberta no iframe grava na mesma aba (sem evento storage)
+    calc();
+    RS_.off = () => { removeEventListener('storage', st); clearInterval(t); };
+  }
+  function pararReunioes() { RS_.off?.(); RS_.off = null; RS_.n = 0; marcarPend(); }
 
   // UniLAMIC: treinamentos pendentes do usuário (js/unilamic-pendentes.js) acendem UniLAMIC › Universidade LAMIC.
   const US_ = { n: 0, off: null, atrasados: [] };
@@ -2732,7 +2752,7 @@
       document.addEventListener('click', () => Notification.requestPermission(), { once: true });
     }
   }
-  function pararAvisos() { pararTemperatura(); pararComercial(); pararUnilamic(); if (S.offAvisos) { S.offAvisos(); S.offAvisos = null; } $('#notifs')?.remove(); $('#sino')?.remove(); S.sinoNovos = null; }
+  function pararAvisos() { pararTemperatura(); pararComercial(); pararUnilamic(); pararReunioes(); if (S.offAvisos) { S.offAvisos(); S.offAvisos = null; } $('#notifs')?.remove(); $('#sino')?.remove(); S.sinoNovos = null; }
 
   // ---------- administração ----------
   async function paginaAdmin(pg, sub) {

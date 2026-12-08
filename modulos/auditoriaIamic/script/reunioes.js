@@ -371,6 +371,8 @@ function _refreshBell() {
     const n = unread + _todayMine().filter(o => o.status === 'agendada').length;
     const b = document.getElementById('reuBellBadge');
     if (b) { b.textContent = n; b.classList.toggle('hidden', !n); }
+    // Portal (js/app.js) lê este total para acender a bolinha no link "#reunioes"
+    try { localStorage.setItem('reunioesSino', JSON.stringify({ n, user: _me().id, ts: Date.now() })); } catch (_) {}
     const p = document.getElementById('reuBellPanel');
     if (p && p.classList.contains('open')) _renderBell();
 }
