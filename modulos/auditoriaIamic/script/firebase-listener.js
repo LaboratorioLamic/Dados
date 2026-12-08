@@ -164,7 +164,10 @@
             restoreFiltersFromFirebase();
             if (typeof window.renderDashboard === 'function') window.renderDashboard();
         }
-        switchTab('dashboard');
+        // Aba inicial: #reunioes (ou outra aba válida) no link abre direto nela
+        var _abaHash = (location.hash || '').replace('#', '');
+        var _abasValidas = ['dashboard', 'auditoria', 'atividades', 'manutencao', 'documentos', 'ocorrencias', 'rnc', 'reunioes'];
+        switchTab(_abasValidas.indexOf(_abaHash) >= 0 && document.getElementById('tab' + _abaHash.charAt(0).toUpperCase() + _abaHash.slice(1)) ? _abaHash : 'dashboard');
         // Só agora o painel tem dados de verdade na tela: encerra a tela de
         // carregamento (em erro, ela avisa que o conteúdo veio do cache local).
         if (typeof window.hideBootLoader === 'function') window.hideBootLoader(_bootLoadFailed);

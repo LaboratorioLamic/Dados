@@ -349,6 +349,13 @@ window.LAMIC_SEED_MODULOS = [
     "ordem": 3
    },
    {
+    "nome": "Agendas da Auditoria",
+    "url": "modulos/auditoriaIamic/index.html#reunioes",
+    "icone": "fas fa-calendar-check",
+    "modo": "iframe",
+    "ordem": 3
+   },
+   {
     "nome": "Manutenções",
     "url": "modulos/manutencao/index.html",
     "icone": "fas fa-tools",
