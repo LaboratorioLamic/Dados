@@ -620,3 +620,25 @@ body.dark-mode .oc-tipo-alerta { color: var(--text-secondary); }
 .ocf-tab.active .ocf-tab-n { background: var(--cyan-light); color: var(--cyan); }
 .ocf-n { min-width: 22px; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 700; text-align: center; background: var(--bg); color: var(--text-muted); border: 1px solid var(--border); }
 .oc-pop-opt:has(input:checked) .ocf-n { background: var(--cyan-light); color: var(--cyan); border-color: transparent; }
+
+/* ── Etapas preenchidas em janela + registro de salvamentos ── */
+#modal-oc-etapa { z-index: 720; }
+.modal-oc-etapa .modal { width: min(640px, 96vw); max-height: 92vh; display: flex; flex-direction: column; }
+.oc-etapa-body { overflow-y: auto; padding-top: 16px; }
+.oc-etapa-body .oc-secao:last-child { margin-bottom: 0; }
+.oc-etapa-card { border-left: 3px solid var(--cyan); }
+.oc-etapa-card.vazio { border-left-color: var(--orange, #f4a261); border-style: dashed; border-left-style: solid; }
+.oc-etapa-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.oc-etapa-btn svg { width: 14px; height: 14px; }
+.oc-etapa-vazio { font-size: 13px; color: var(--text-muted); padding: 6px 0 2px; }
+.oc-salv-lista { display: flex; flex-direction: column; }
+.oc-salv { display: flex; gap: 10px; position: relative; padding-bottom: 12px; }
+.oc-salv:not(:last-child)::before { content: ''; position: absolute; left: 11px; top: 24px; bottom: 0; width: 2px; background: var(--border); }
+.oc-salv-dot { width: 24px; height: 24px; border-radius: 50%; flex-shrink: 0; display: flex; align-items: center; justify-content: center; background: var(--bg-secondary, #eef2f5); color: var(--text-muted); }
+.oc-salv.atual .oc-salv-dot { background: var(--green, #2a9d8f); color: #fff; }
+.oc-salv-dot svg { width: 12px; height: 12px; }
+.oc-salv-body { flex: 1; min-width: 0; }
+.oc-salv-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12.5px; color: var(--text-primary); }
+.oc-salv-top span { color: var(--text-muted); font-size: 11.5px; }
+.oc-salv-top .oc-salv-tag { color: var(--green, #2a9d8f); background: rgba(42,157,143,0.1); border-radius: 10px; padding: 1px 8px; font-weight: 600; }
+.oc-salv-txt { font-size: 12.5px; color: var(--text-secondary); margin-top: 2px; }

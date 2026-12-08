@@ -1340,9 +1340,60 @@ function _ocUploadHTML(ctx) {
     <div id="${ctx}-file-preview" style="display:none;margin-top:6px;"></div>
   </div>`;
 }
-function _ocBotaoSalvar(etapa, label) {
-  return `<div class="oc-acoes-form"><button class="btn btn-primary" onclick="ocSalvarEtapa('${etapa}')">${OC_ICO.check} ${label || 'Salvar etapa'}</button></div>`;
+// ── ETAPAS PREENCHIDAS EM JANELA ─────────────────────────────
+// Cada etapa mostra um resumo do que foi salvo + histórico de salvamentos (da trilha);
+// o formulário abre numa janela própria pelo botão "Preencher" / "Editar".
+const OC_ETAPA_FORM = {
+  impacto:     { titulo: 'Avaliação de impacto',   sub: 'Resultados de pacientes, riscos e fundamentação', salvar: 'Salvar avaliação',   form: oc => _ocFormImpacto(oc) },
+  causa:       { titulo: 'Análise de causa',       sub: 'Método, causa raiz e conclusão',                  salvar: 'Salvar análise',     form: oc => _ocFormCausa(oc) },
+  acoesNA:     { titulo: 'Sem ação corretiva',     sub: 'Justificativa para não haver ação',               salvar: 'Salvar justificativa', form: oc => _ocFormAcoesNA(oc) },
+  eficacia:    { titulo: 'Verificação de eficácia', sub: 'Planejamento e verificação das ações',           salvar: 'Salvar eficácia',    form: oc => _ocFormEficacia(oc) },
+  notificacao: { titulo: 'Notificação externa',    sub: 'Vigilância sanitária, fabricante e protocolo',    salvar: 'Salvar notificação', form: oc => _ocFormNotificacao(oc) },
+};
+const OC_ETAPA_TRILHA = {
+  impacto:     t => t.acao === 'impacto' || /avaliação de impacto/i.test(t.texto || ''),
+  causa:       t => t.acao === 'causa',
+  acoesNA:     t => t.acao === 'acao' && /sem ação corretiva|nenhuma ação corretiva/i.test(t.texto || ''),
+  eficacia:    t => t.acao === 'eficacia',
+  notificacao: t => t.acao === 'notificacao',
+};
+function _ocEtapaPainel(oc, etapa, resumo, preenchido) {
+  const cfg = OC_ETAPA_FORM[etapa];
+  const btn = `<button class="btn ${preenchido ? 'btn-outline' : 'btn-primary'} btn-sm oc-etapa-btn" onclick="ocAbrirEtapa('${etapa}')">${preenchido ? OC_ICO.edit + ' Editar' : OC_ICO.plus + ' Preencher'}</button>`;
+  return `<div class="oc-secao oc-etapa-card${preenchido ? '' : ' vazio'}">
+    <div class="oc-etapa-head"><div class="oc-secao-title" style="margin:0;">${cfg.titulo}</div>${btn}</div>
+    ${preenchido ? resumo : `<div class="oc-etapa-vazio">Ainda não preenchido. Clique em <b>Preencher</b> para registrar.</div>`}
+  </div>${_ocHistoricoEtapa(oc, etapa)}`;
 }
+function _ocHistoricoEtapa(oc, etapa) {
+  const pred = OC_ETAPA_TRILHA[etapa];
+  const itens = pred ? oc.trilha.filter(pred).reverse() : [];
+  if (!itens.length) return '';
+  return _ocSecao(`Registro de salvamentos (${itens.length})`, `<div class="oc-salv-lista">${itens.map((t, n) => `
+    <div class="oc-salv${n === 0 ? ' atual' : ''}">
+      <div class="oc-salv-dot">${OC_ICO.check}</div>
+      <div class="oc-salv-body">
+        <div class="oc-salv-top"><b>${_ocEsc(t.userName || '—')}</b><span>${_ocFmtDH(t.ts)}</span>${n === 0 ? '<span class="oc-salv-tag">Versão atual</span>' : ''}</div>
+        <div class="oc-salv-txt">${_ocEsc(t.texto)}</div>
+        ${t.diffs && t.diffs.length ? `<table class="oc-trilha-diff">${t.diffs.map(d => `<tr><td>${_ocEsc(d.campo)}</td><td class="antes">${_ocEsc(d.antes)}</td><td>→</td><td class="depois">${_ocEsc(d.depois)}</td></tr>`).join('')}</table>` : ''}
+      </div>
+    </div>`).join('')}</div>`);
+}
+function ocAbrirEtapa(etapa) {
+  const oc = ocState.ocorrencias[_ocViewId];
+  const cfg = OC_ETAPA_FORM[etapa];
+  if (!oc || !cfg) return;
+  if (!_ocAberta(oc) || !_ocCan('tratar')) { showToast('Sem permissão para tratar esta ocorrência.', 'error'); return; }
+  document.getElementById('oc-etapa-title').textContent = cfg.titulo;
+  document.getElementById('oc-etapa-subtitle').textContent = `${oc.numero || ''} · ${cfg.sub}`;
+  document.getElementById('oc-etapa-body').innerHTML = cfg.form(oc);
+  const b = document.getElementById('oc-etapa-salvar');
+  b.innerHTML = `${OC_ICO.check} ${cfg.salvar}`;
+  b.onclick = () => ocSalvarEtapa(etapa);
+  ocImpactoToggle(); ocCausaMetodoChange(); ocNotifToggle(); ocAcoesNAToggle();
+  otOpenModal('modal-oc-etapa');
+}
+
 function _ocAvisoSomenteLeitura(oc) {
   if (!_ocAberta(oc)) return `<div class="oc-aviso">${OC_ICO.lock} Ocorrência ${oc.status === 'encerrada' ? 'encerrada' : 'cancelada'}: somente leitura.</div>`;
   return `<div class="oc-aviso">${OC_ICO.lock} Você não tem permissão para tratar esta etapa.</div>`;
@@ -1405,19 +1456,26 @@ function ocAbrirOT(otId) {
 function _ocTabImpacto(oc) {
   const i = oc.impacto;
   const pode = _ocAberta(oc) && _ocCan('tratar');
-  if (!pode) {
-    return (_ocImpactoOk(oc) || i.afetaResultados ? _ocSecao('Avaliação de impacto', `<div class="oc-grid">
+  const resumo = `<div class="oc-grid">
       ${_ocInfo('Afeta resultados de pacientes', OC_AFETA[i.afetaResultados])}
       ${i.afetaResultados === 'sim' ? `${_ocInfo('Período afetado', `${_ocFmtDH(i.periodoDe)} a ${_ocFmtDH(i.periodoAte)}`)}${_ocInfo('Exames afetados', _ocEsc(i.examesAfetados))}
         ${_ocInfo('Qtd. de amostras', _ocEsc(i.qtdAmostras))}${_ocInfo('Laudos liberados afetados', i.laudosLiberadosAfetados ? 'Sim' : 'Não')}
         ${_ocInfo('Ação sobre resultados', _ocEsc(OC_ACAO_RESULTADOS[i.acaoResultados]))}` : ''}
       ${_ocInfo('Risco ao paciente', i.riscoPaciente ? 'Sim' : 'Não')}${_ocInfo('Risco ao operador', i.riscoOperador ? 'Sim' : 'Não')}
       ${_ocInfo('Fundamentação', `<div class="oc-texto">${_ocEsc(i.justificativa)}</div>`, true)}
-    </div>${_ocAssinado(i)}`) : `<div class="oc-vazio">Impacto ainda não avaliado.</div>`) + _ocAvisoSomenteLeitura(oc);
+    </div>`;
+  const feito = !!i.afetaResultados;
+  if (!pode) {
+    return (feito ? _ocSecao('Avaliação de impacto', resumo + _ocAssinado(i)) + _ocHistoricoEtapa(oc, 'impacto') : `<div class="oc-vazio">Impacto ainda não avaliado.</div>`) + _ocAvisoSomenteLeitura(oc);
   }
+  return `<div class="oc-ajuda">Avalie se o evento pode ter comprometido resultados já emitidos ou em processamento (trabalho não conforme) e qual tratamento foi dado a eles.</div>
+${_ocEtapaPainel(oc, 'impacto', resumo, feito)}`;
+}
+
+function _ocFormImpacto(oc) {
+  const i = oc.impacto;
   const radio = (v, lbl) => `<label class="oc-radio"><input type="radio" name="ocv-imp-afeta" value="${v}" ${i.afetaResultados === v ? 'checked' : ''} onchange="ocImpactoToggle()">${lbl}</label>`;
   return `
-<div class="oc-ajuda">Avalie se o evento pode ter comprometido resultados já emitidos ou em processamento (trabalho não conforme) e qual tratamento foi dado a eles.</div>
 ${_ocSecao('Resultados de pacientes', `
   <div class="form-field"><label class="field-label">A ocorrência pode ter afetado resultados de pacientes? <span class="required">*</span></label>
     <div class="oc-radio-row">${radio('sim', 'Sim')}${radio('nao', 'Não')}${radio('em_avaliacao', 'Em avaliação')}</div></div>
@@ -1438,9 +1496,7 @@ ${_ocSecao('Riscos', `
   <label class="oc-check"><input type="checkbox" id="ocv-imp-risco-pac" ${i.riscoPaciente ? 'checked' : ''}> Houve ou há risco ao paciente</label>
   <label class="oc-check"><input type="checkbox" id="ocv-imp-risco-op" ${i.riscoOperador ? 'checked' : ''}> Houve ou há risco ao operador / colaborador</label>`)}
 ${_ocSecao('Fundamentação da avaliação', `
-  <textarea id="ocv-imp-just" class="field-textarea" style="min-height:80px;" placeholder="Explique como a avaliação foi feita (ex.: revisão do CQ do período, reprocessamento de amostras, conferência de laudos)...">${_ocEsc(i.justificativa || '')}</textarea>
-  ${_ocAssinado(i)}`)}
-${_ocBotaoSalvar('impacto', 'Salvar avaliação de impacto')}`;
+  <textarea id="ocv-imp-just" class="field-textarea" style="min-height:80px;" placeholder="Explique como a avaliação foi feita (ex.: revisão do CQ do período, reprocessamento de amostras, conferência de laudos)...">${_ocEsc(i.justificativa || '')}</textarea>`)}`;
 }
 
 function ocImpactoToggle() {
@@ -1452,18 +1508,24 @@ function ocImpactoToggle() {
 function _ocTabCausa(oc) {
   const c = oc.analiseCausa;
   const pode = _ocAberta(oc) && _ocCan('tratar');
-  if (!pode) {
-    return (c.causaRaiz ? _ocSecao('Análise de causa', `<div class="oc-grid">
+  const resumo = `<div class="oc-grid">
       ${_ocInfo('Método', _ocEsc(OC_METODO_CAUSA[c.metodo]))}${_ocInfo('Causa raiz', _ocEsc(c.causaRaiz))}
       ${c.metodo === '5porques' && c.porques.some(Boolean) ? _ocInfo('5 Porquês', c.porques.filter(Boolean).map((p, n) => `${n + 1}. ${_ocEsc(p)}`).join('<br>'), true) : ''}
       ${c.metodo === 'ishikawa' ? _ocInfo('Ishikawa', Object.keys(OC_ISHIKAWA).filter(k => c.ishikawa[k]).map(k => `<b>${OC_ISHIKAWA[k]}:</b> ${_ocEsc(c.ishikawa[k])}`).join('<br>'), true) : ''}
       ${_ocInfo('Conclusão', `<div class="oc-texto">${_ocEsc(c.descricao)}</div>`, true)}
-    </div>${_ocAssinado(c)}`) : `<div class="oc-vazio">Causa ainda não analisada.</div>`) + _ocAvisoSomenteLeitura(oc);
+    </div>`;
+  if (!pode) {
+    return (c.causaRaiz ? _ocSecao('Análise de causa', resumo + _ocAssinado(c)) + _ocHistoricoEtapa(oc, 'causa') : `<div class="oc-vazio">Causa ainda não analisada.</div>`) + _ocAvisoSomenteLeitura(oc);
   }
+  return `<div class="oc-ajuda">Identifique a causa raiz para que a ação corretiva elimine a origem do problema e evite a recorrência.</div>
+${_ocEtapaPainel(oc, 'causa', resumo, !!c.causaRaiz)}`;
+}
+
+function _ocFormCausa(oc) {
+  const c = oc.analiseCausa;
   const porques = [0, 1, 2, 3, 4].map(n => `<div class="form-field" style="margin-bottom:8px;"><label class="field-label">${n + 1}º Por quê?</label><input type="text" id="ocv-causa-pq-${n}" class="field-input" value="${_ocEsc(c.porques[n] || '')}"></div>`).join('');
   const ishi = Object.entries(OC_ISHIKAWA).map(([k, lbl]) => `<div class="form-field" style="margin-bottom:8px;"><label class="field-label">${lbl}</label><input type="text" id="ocv-causa-ish-${k}" class="field-input" value="${_ocEsc(c.ishikawa[k] || '')}"></div>`).join('');
   return `
-<div class="oc-ajuda">Identifique a causa raiz para que a ação corretiva elimine a origem do problema e evite a recorrência.</div>
 ${_ocSecao('Método de análise', `
   <select id="ocv-causa-metodo" class="field-select" onchange="ocCausaMetodoChange()">${_ocMapOptions(OC_METODO_CAUSA, c.metodo || '')}</select>
   <div id="ocv-causa-5pq" style="display:none;margin-top:12px;">${porques}</div>
@@ -1472,9 +1534,7 @@ ${_ocSecao('Conclusão', `
   <div class="form-field"><label class="field-label">Causa raiz <span class="required">*</span></label>
     <div class="ot-catalog-field"><select id="ocv-causa-raiz" class="field-select">${_ocOptions(ocState.catalogos.causasRaiz, c.causaRaiz || '')}</select></div></div>
   <div class="form-field"><label class="field-label">Conclusão da análise <span class="required">*</span></label>
-    <textarea id="ocv-causa-desc" class="field-textarea" style="min-height:80px;" placeholder="Descreva a causa identificada e as evidências que a sustentam...">${_ocEsc(c.descricao || '')}</textarea></div>
-  ${_ocAssinado(c)}`)}
-${_ocBotaoSalvar('causa', 'Salvar análise de causa')}`;
+    <textarea id="ocv-causa-desc" class="field-textarea" style="min-height:80px;" placeholder="Descreva a causa identificada e as evidências que a sustentam...">${_ocEsc(c.descricao || '')}</textarea></div>`)}`;
 }
 
 function ocCausaMetodoChange() {
@@ -1532,13 +1592,7 @@ function _ocTabAcoes(oc) {
     <select id="ocv-acao-resp" class="field-select"><option value="">— Selecione —</option>${usuarios.map(u => `<option value="${u.id}">${_ocEsc(u.nomeCompleto)}${u.cargo ? ' · ' + _ocEsc(u.cargo) : ''}</option>`).join('')}</select></div>
   <div class="oc-acoes-form"><button class="btn btn-primary" onclick="ocAdicionarAcao()">${OC_ICO.plus} Adicionar ação</button></div>`) : '';
 
-  const na = oc.acoes.length === 0 ? (pode ? _ocSecao('Sem ação corretiva', `
-  <label class="oc-check"><input type="checkbox" id="ocv-acoes-na" ${oc.acoesNA.justificativa ? 'checked' : ''} onchange="ocAcoesNAToggle()"> Nenhuma ação corretiva é necessária</label>
-  <div id="ocv-acoes-na-box" style="display:none;margin-top:8px;">
-    <textarea id="ocv-acoes-na-just" class="field-textarea" placeholder="Justifique (ex.: evento externo isolado, sem causa controlável pelo laboratório)...">${_ocEsc(oc.acoesNA.justificativa || '')}</textarea>
-    ${_ocAssinado(oc.acoesNA)}
-    ${_ocBotaoSalvar('acoesNA', 'Salvar justificativa')}
-  </div>`) : (oc.acoesNA.justificativa ? _ocSecao('Sem ação corretiva', `<div class="oc-texto">${_ocEsc(oc.acoesNA.justificativa)}</div>${_ocAssinado(oc.acoesNA)}`) : '')) : '';
+  const na = oc.acoes.length === 0 ? (pode ? _ocEtapaPainel(oc, 'acoesNA', `<div class="oc-texto">${_ocEsc(oc.acoesNA.justificativa || '')}</div>`, !!oc.acoesNA.justificativa) : (oc.acoesNA.justificativa ? _ocSecao('Sem ação corretiva', `<div class="oc-texto">${_ocEsc(oc.acoesNA.justificativa)}</div>${_ocAssinado(oc.acoesNA)}`) : '')) : '';
 
   return `
 <div class="oc-ajuda">Defina as ações que eliminam a causa raiz, com responsável e prazo. Ações que exigem intervenção técnica podem gerar uma OT.</div>
@@ -1547,6 +1601,14 @@ ${form}
 ${na}
 ${_ocSecao('Evidências das ações', `${_ocAnexosHTML(oc, 'acoes', pode)}${_ocAberta(oc) && (pode || oc.acoes.some(a => a.responsavelId === me)) ? _ocUploadHTML('oc-acao') : ''}`)}
 ${!pode ? _ocAvisoSomenteLeitura(oc) : ''}`;
+}
+
+function _ocFormAcoesNA(oc) {
+  return `<div class="oc-ajuda">Use quando o evento não exige ação corretiva (ex.: causa externa, sem controle pelo laboratório).</div>
+  <label class="oc-check"><input type="checkbox" id="ocv-acoes-na" ${oc.acoesNA.justificativa ? 'checked' : ''} onchange="ocAcoesNAToggle()"> Nenhuma ação corretiva é necessária</label>
+  <div id="ocv-acoes-na-box" style="display:none;margin-top:8px;">
+    <textarea id="ocv-acoes-na-just" class="field-textarea" style="min-height:100px;" placeholder="Justifique (ex.: evento externo isolado, sem causa controlável pelo laboratório)...">${_ocEsc(oc.acoesNA.justificativa || '')}</textarea>
+  </div>`;
 }
 
 // ── ATIVIDADES (publicações) VINCULADAS ÀS AÇÕES ─────────────
@@ -1887,6 +1949,21 @@ async function ocRemoverAcao(acaoId) {
   _ocCommit(oc, 'Ação removida.', { tab: 'acoes' });
 }
 
+function _ocFormEficacia(oc) {
+  const ef = oc.eficacia;
+  const acoesOk = _ocAcoesOk(oc);
+  const radio = (v, lbl) => `<label class="oc-radio"><input type="radio" name="ocv-ef-eficaz" value="${v}" ${String(ef.eficaz) === v ? 'checked' : ''} ${acoesOk ? '' : 'disabled'}>${lbl}</label>`;
+  return `
+    <div class="form-field"><label class="field-label">Data prevista para a verificação</label><input type="date" id="ocv-ef-prevista" class="field-input" value="${_ocEsc(ef.prevista || '')}"></div>
+    ${acoesOk ? '' : `<div class="oc-aviso">${OC_ICO.clock} A verificação é liberada após a conclusão das ações.</div>`}
+    <div class="form-row">
+      <div class="form-field"><label class="field-label">Verificada em</label><input type="date" id="ocv-ef-data" class="field-input" max="${_ocHoje()}" value="${_ocEsc(ef.verificadaEm || '')}" ${acoesOk ? '' : 'disabled'}></div>
+      <div class="form-field"><label class="field-label">As ações foram eficazes?</label><div class="oc-radio-row">${radio('true', 'Sim')}${radio('false', 'Não')}</div></div>
+    </div>
+    <div class="form-field"><label class="field-label">Evidência da eficácia</label>
+      <textarea id="ocv-ef-desc" class="field-textarea" style="min-height:90px;" ${acoesOk ? '' : 'disabled'} placeholder="Ex.: sem recorrência em 30 dias; CQ dentro dos limites; monitoramento de temperatura estável...">${_ocEsc(ef.descricao || '')}</textarea></div>`;
+}
+
 // ── ABA EFICÁCIA & LIBERAÇÃO ─────────────────────────────────
 function _ocTabEficacia(oc) {
   const ef = oc.eficacia;
@@ -1896,24 +1973,12 @@ function _ocTabEficacia(oc) {
   const hist = oc.eficaciaHistorico.length ? _ocSecao('Verificações anteriores', oc.eficaciaHistorico.map(h => `<div class="oc-hist">
     <b>${h.eficaz ? 'Eficaz' : 'Não eficaz'}</b> em ${_ocFmtData(h.verificadaEm)} — ${_ocEsc(h.descricao)} ${_ocAssinado(h)}</div>`).join('')) : '';
 
-  let efHTML;
-  if (pode) {
-    const radio = (v, lbl) => `<label class="oc-radio"><input type="radio" name="ocv-ef-eficaz" value="${v}" ${String(ef.eficaz) === v ? 'checked' : ''} ${acoesOk ? '' : 'disabled'}>${lbl}</label>`;
-    efHTML = `
-      <div class="form-field"><label class="field-label">Data prevista para a verificação</label><input type="date" id="ocv-ef-prevista" class="field-input" value="${_ocEsc(ef.prevista || '')}"></div>
-      ${acoesOk ? '' : `<div class="oc-aviso">${OC_ICO.clock} A verificação é liberada após a conclusão das ações.</div>`}
-      <div class="form-row">
-        <div class="form-field"><label class="field-label">Verificada em</label><input type="date" id="ocv-ef-data" class="field-input" max="${_ocHoje()}" value="${_ocEsc(ef.verificadaEm || '')}" ${acoesOk ? '' : 'disabled'}></div>
-        <div class="form-field"><label class="field-label">As ações foram eficazes?</label><div class="oc-radio-row">${radio('true', 'Sim')}${radio('false', 'Não')}</div></div>
-      </div>
-      <div class="form-field"><label class="field-label">Evidência da eficácia</label>
-        <textarea id="ocv-ef-desc" class="field-textarea" ${acoesOk ? '' : 'disabled'} placeholder="Ex.: sem recorrência em 30 dias; CQ dentro dos limites; monitoramento de temperatura estável...">${_ocEsc(ef.descricao || '')}</textarea></div>
-      ${_ocAssinado(ef)}
-      ${_ocBotaoSalvar('eficacia', 'Salvar eficácia')}`;
-  } else {
-    efHTML = `<div class="oc-grid">${_ocInfo('Prevista', _ocFmtData(ef.prevista))}${_ocInfo('Verificada em', _ocFmtData(ef.verificadaEm))}
-      ${_ocInfo('Eficaz', ef.eficaz === true ? 'Sim' : ef.eficaz === false ? 'Não' : '—')}${_ocInfo('Evidência', `<div class="oc-texto">${_ocEsc(ef.descricao)}</div>`, true)}</div>${_ocAssinado(ef)}`;
-  }
+  const efResumo = `<div class="oc-grid">${_ocInfo('Prevista', _ocFmtData(ef.prevista))}${_ocInfo('Verificada em', _ocFmtData(ef.verificadaEm))}
+      ${_ocInfo('Eficaz', ef.eficaz === true ? 'Sim' : ef.eficaz === false ? 'Não' : '—')}${_ocInfo('Evidência', `<div class="oc-texto">${_ocEsc(ef.descricao)}</div>`, true)}</div>`;
+  const efFeito = !!(ef.prevista || ef.verificadaEm);
+  const efBloco = pode
+    ? `${acoesOk ? '' : `<div class="oc-aviso">${OC_ICO.clock} A verificação é liberada após a conclusão das ações.</div>`}${_ocEtapaPainel(oc, 'eficacia', efResumo, efFeito)}`
+    : _ocSecao('Verificação de eficácia', efResumo + _ocAssinado(ef)) + _ocHistoricoEtapa(oc, 'eficacia');
 
   // Desfecho de cada ativo parado: retorno ao uso, fora de uso ou baixa, com a data
   // real do evento. Vários podem ser registrados juntos quando tudo vale para todos;
@@ -1995,7 +2060,7 @@ function _ocTabEficacia(oc) {
   return `
 <div class="oc-ajuda">Confirme, após um período adequado, que as ações eliminaram a causa (sem recorrência). Cada ativo retirado de uso só volta a operar com a liberação formal — ou é registrado como fora de uso / desativado.</div>
 ${parados.length ? _ocSecao(`Desfecho dos ativos parados (${liberados.length}/${parados.length})`, libHTML) : ''}
-${_ocSecao('Verificação de eficácia', efHTML)}
+${efBloco}
 ${hist}
 ${!pode ? _ocAvisoSomenteLeitura(oc) : ''}`;
 }
@@ -2233,17 +2298,26 @@ function _ocTabNotificacao(oc) {
   const pode = _ocAberta(oc) && _ocCan('tratar');
   const alerta = (oc.severidade === 'critica' || oc.impacto.riscoPaciente || oc.tipo === 'alerta_fabricante' || oc.tipo === 'acidente')
     ? `<div class="oc-aviso oc-aviso-red">${OC_ICO.alerta} ${oc.tipo === 'alerta_fabricante' ? 'Alerta do fabricante: verifique as ações exigidas e o registro junto à vigilância sanitária.' : 'Evento crítico, com risco ao paciente ou acidente: avalie com atenção a notificação à vigilância sanitária (tecnovigilância) e ao fabricante.'}</div>` : '';
-  if (!pode) {
-    return alerta + (n.requer !== undefined ? _ocSecao('Notificação', `<div class="oc-grid">
+  const resumo = `<div class="oc-grid">
       ${_ocInfo('Requer notificação', OC_FMT.requer(n.requer))}
       ${n.requer ? `${_ocInfo('Destinos', _ocEsc(OC_FMT.destinos(n.destinos)))}${_ocInfo('Protocolo', _ocEsc(n.protocolo))}${_ocInfo('Data', _ocFmtData(n.data))}` : ''}
       ${_ocInfo(n.requer ? 'Descrição' : 'Justificativa', `<div class="oc-texto">${_ocEsc(n.descricao)}</div>`, true)}
-    </div>${_ocAssinado(n)}${_ocAnexosHTML(oc, 'notificacao', false)}`) : `<div class="oc-vazio">Notificação ainda não avaliada.</div>`) + _ocAvisoSomenteLeitura(oc);
+    </div>`;
+  const feito = n.requer === true || n.requer === false;
+  if (!pode) {
+    return alerta + (feito ? _ocSecao('Notificação', resumo + _ocAssinado(n) + _ocAnexosHTML(oc, 'notificacao', false)) + _ocHistoricoEtapa(oc, 'notificacao') : `<div class="oc-vazio">Notificação ainda não avaliada.</div>`) + _ocAvisoSomenteLeitura(oc);
   }
-  const radio = (v, lbl) => `<label class="oc-radio"><input type="radio" name="ocv-notif-requer" value="${v}" ${String(n.requer) === v ? 'checked' : ''} onchange="ocNotifToggle()">${lbl}</label>`;
   return `
 <div class="oc-ajuda">Registre se o evento exige notificação a órgãos sanitários ou ao fabricante (queixa técnica, evento adverso, tecnovigilância) e guarde o comprovante.</div>
 ${alerta}
+${_ocEtapaPainel(oc, 'notificacao', resumo, feito)}
+${_ocSecao('Comprovantes', `${_ocAnexosHTML(oc, 'notificacao', true)}${_ocUploadHTML('oc-notif')}`)}`;
+}
+
+function _ocFormNotificacao(oc) {
+  const n = oc.notificacao;
+  const radio = (v, lbl) => `<label class="oc-radio"><input type="radio" name="ocv-notif-requer" value="${v}" ${String(n.requer) === v ? 'checked' : ''} onchange="ocNotifToggle()">${lbl}</label>`;
+  return `
 ${_ocSecao('Necessidade de notificação', `
   <div class="form-field"><label class="field-label">O evento requer notificação externa? <span class="required">*</span></label>
     <div class="oc-radio-row">${radio('true', 'Sim')}${radio('false', 'Não')}</div></div>
@@ -2256,10 +2330,8 @@ ${_ocSecao('Necessidade de notificação', `
     </div>
   </div>
   <div class="form-field"><label class="field-label" id="ocv-notif-desc-lbl">Descrição / justificativa</label>
-    <textarea id="ocv-notif-desc" class="field-textarea" placeholder="Detalhes da notificação ou justificativa de não notificar...">${_ocEsc(n.descricao || '')}</textarea></div>
-  ${_ocAssinado(n)}
-  ${_ocBotaoSalvar('notificacao', 'Salvar notificação')}`)}
-${_ocSecao('Comprovantes', `${_ocAnexosHTML(oc, 'notificacao', true)}${_ocUploadHTML('oc-notif')}`)}`;
+    <textarea id="ocv-notif-desc" class="field-textarea" placeholder="Detalhes da notificação ou justificativa de não notificar...">${_ocEsc(n.descricao || '')}</textarea></div>`)}
+<div class="oc-nota">Os comprovantes são anexados na própria aba Notificação.</div>`;
 }
 
 function ocNotifToggle() {
@@ -2389,6 +2461,7 @@ async function ocSalvarEtapa(etapa) {
     if (requer && (!novo.protocolo || !novo.data)) showToast('Salvo. O protocolo e a data serão exigidos para encerrar.', 'success');
   }
 
+  otCloseModal('modal-oc-etapa');
   await _ocCommit(oc, 'Etapa salva.', { tab: _ocViewTab });
 }
 
@@ -3248,6 +3321,24 @@ function _ocModalsHTML() {
     <div class="modal-footer" style="justify-content:space-between;flex-wrap:wrap;gap:8px;">
       <div id="oc-view-foot-left" style="display:flex;gap:8px;flex-wrap:wrap;"></div>
       <div id="oc-view-foot-right" style="display:flex;gap:8px;flex-wrap:wrap;"></div>
+    </div>
+  </div>
+</div>
+
+<!-- ══ PREENCHIMENTO DE ETAPA ══ -->
+<div class="modal-overlay modal-ot-sm modal-oc-etapa" id="modal-oc-etapa">
+  <div class="modal">
+    <div class="modal-header">
+      <div class="modal-header-left">
+        <div class="modal-header-icon">${OC_ICO.edit}</div>
+        <div><div class="modal-title" id="oc-etapa-title"></div><div class="modal-subtitle" id="oc-etapa-subtitle"></div></div>
+      </div>
+      <button class="modal-close" onclick="otCloseModal('modal-oc-etapa')">${OC_ICO.close}</button>
+    </div>
+    <div class="modal-body oc-etapa-body" id="oc-etapa-body"></div>
+    <div class="modal-footer">
+      <button class="btn btn-outline" onclick="otCloseModal('modal-oc-etapa')">Cancelar</button>
+      <button class="btn btn-primary" id="oc-etapa-salvar"></button>
     </div>
   </div>
 </div>
