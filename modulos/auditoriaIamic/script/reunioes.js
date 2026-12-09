@@ -271,6 +271,7 @@ function startReunioesListener() {
         _serverOk = true;
         if (!_saving) _adopt();   // durante uma gravação, _send() adota o resultado no final
         _avisaRascunho();
+        _abrirDoHash();
     });
     _startAvisos();
     _startRelogio();
@@ -280,6 +281,21 @@ function startReunioesListener() {
         setTimeout(_checkReminders, 4000);
     }
 }
+// Link direto #reunioes/{id}/{data} (sino do portal): abre a janela da reunião assim que os dados chegam
+let _hashAberto = '';
+function _abrirDoHash() {
+    const h = decodeURIComponent((location.hash || '').replace('#', ''));
+    const [aba, id, date] = h.split('/');
+    if (aba !== 'reunioes' || !id || h === _hashAberto || !_serverOk) return;
+    if (!_data[id]) return;   // ainda não carregou (ou sem acesso): tenta de novo no próximo snapshot
+    _hashAberto = h;
+    try { if (typeof switchTab === 'function') switchTab('reunioes'); } catch (_) {}
+    reuOpen(id, date);
+    try { history.replaceState(null, '', location.pathname + location.search + '#reunioes'); } catch (_) {}
+    _hashAberto = '';
+}
+window.addEventListener('hashchange', _abrirDoHash);
+
 // Avisos de reunião (/reunioesAvisos/{userId}/{id}): tipo 'edit' | 'add'
 let _avListener = null, _avisos = {}, _avToasted = new Set();
 function _startAvisos() {

@@ -902,10 +902,10 @@ html:has(#viewer), html:has(#viewer) body { overflow: hidden; }
 .sino { position: fixed; z-index: 230; top: 16px; right: 200px; }
 .sino[hidden] { display: none; }
 .sino-bt { position: relative; width: 44px; height: 44px; border-radius: 50%; border: 0; cursor: pointer; display: grid; place-items: center; font-size: 17px; color: #fff;
-  background: linear-gradient(135deg, #3FA4E6, #2470CF); box-shadow: 0 10px 26px rgba(36,112,207,.45), 0 0 0 3px rgba(255,255,255,.9); transition: transform .2s; }
+  background: linear-gradient(135deg, #FBBF24, #D97706); box-shadow: 0 10px 26px rgba(217,119,6,.45), 0 0 0 3px rgba(255,255,255,.9); transition: transform .2s; }
 .sino-bt:hover { transform: translateY(-1px) scale(1.04); }
 .sino.urgente .sino-bt { background: linear-gradient(135deg, #E8604F, var(--erro)); box-shadow: 0 10px 26px rgba(214,69,69,.45), 0 0 0 3px rgba(255,255,255,.9); }
-.sino-bt::after { content: ''; position: absolute; inset: -3px; border-radius: 50%; border: 2px solid currentColor; color: #3FA4E6; opacity: 0; animation: sinoOnda 2.4s ease-out infinite; pointer-events: none; }
+.sino-bt::after { content: ''; position: absolute; inset: -3px; border-radius: 50%; border: 2px solid currentColor; color: #F59E0B; opacity: 0; animation: sinoOnda 2.4s ease-out infinite; pointer-events: none; }
 .sino.urgente .sino-bt::after { color: var(--erro); }
 .sino.aberto .sino-bt::after { animation: none; }
 @keyframes sinoOnda { 0% { transform: scale(1); opacity: .55; } 70%, 100% { transform: scale(1.55); opacity: 0; } }

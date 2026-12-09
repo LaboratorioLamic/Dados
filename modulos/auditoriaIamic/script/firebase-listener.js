@@ -165,7 +165,7 @@
             if (typeof window.renderDashboard === 'function') window.renderDashboard();
         }
         // Aba inicial: #reunioes (ou outra aba válida) no link abre direto nela
-        var _abaHash = (location.hash || '').replace('#', '');
+        var _abaHash = (location.hash || '').replace('#', '').split('/')[0];   // #reunioes/{id}/{data} abre a reunião
         var _abasValidas = ['dashboard', 'auditoria', 'atividades', 'manutencao', 'documentos', 'ocorrencias', 'rnc', 'reunioes'];
         switchTab(_abasValidas.indexOf(_abaHash) >= 0 && document.getElementById('tab' + _abaHash.charAt(0).toUpperCase() + _abaHash.slice(1)) ? _abaHash : 'dashboard');
         // Só agora o painel tem dados de verdade na tela: encerra a tela de

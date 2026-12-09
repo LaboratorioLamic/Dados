@@ -922,7 +922,14 @@
     marcarTopo(false);
     if (S.me) queueMicrotask(desenharSino);   // roda depois que o #viewer existe
     let g = guardados.get(url);
-    if (g) { g.el.hidden = false; g.el.id = 'viewer'; g.usado = Date.now(); return; }
+    // mesma página com outro #hash (ex.: reunião do sino): reaproveita o sistema aberto e só troca o hash
+    const base = String(url).split('#')[0], hash = String(url).includes('#') ? String(url).slice(String(url).indexOf('#')) : '';
+    if (!g && hash) for (const x of guardados.values()) if (String(x.el.dataset.url || '').split('#')[0] === base) { g = x; break; }
+    if (g) {
+      g.el.hidden = false; g.el.id = 'viewer'; g.usado = Date.now();
+      if (hash) try { $('iframe', g.el).contentWindow.location.hash = hash; } catch {}
+      return;
+    }
     const v = document.createElement('div');
     v.id = 'viewer'; v.className = 'viewer'; v.dataset.url = url;
     v.innerHTML = `<div class="vbar">
@@ -2622,11 +2629,14 @@
       if (it) { abrir(false); fecharViewer(); irParaAviso(it.dataset.aviso); }
       const cu = e.target.closest('[data-curso]');
       if (cu) { abrir(false); abrirViewer(`modulos/Treinamentos/${cu.dataset.curso}`, `UniLAMIC · ${cu.dataset.nome}`); }
-      if (e.target.closest('[data-reuniao]')) {
+      const ru = e.target.closest('[data-reuniao]');
+      if (ru) {
         abrir(false);
+        // #reunioes/{id}/{data}: a Auditoria abre a janela da reunião
+        const alvo = ru.dataset.reuniao ? `#reunioes/${encodeURIComponent(ru.dataset.reuniao)}/${encodeURIComponent(ru.dataset.rdata || '')}` : '#reunioes';
         // link "#reunioes" do menu; senão qualquer link da Auditoria aberto na aba de reuniões; senão o módulo direto
         const l = linkReu(), la = l || (S.mods || []).flatMap((m) => m._links || []).find((x) => /auditoriaIamic\//i.test(urlLink(x.url || '')));
-        const url = la ? urlLink(la.url).split('#')[0] + '#reunioes' : 'modulos/auditoriaIamic/index.html#reunioes';
+        const url = (la ? urlLink(la.url).split('#')[0] : 'modulos/auditoriaIamic/index.html') + alvo;
         abrirViewer(urlSegura(url), 'Reuniões');
       }
     });
@@ -2664,7 +2674,7 @@
         <span class="sino-txt"><small>UniLAMIC · ${esc(c.catNome)}${c.fim ? ` · prazo ${esc(dataBR(c.fim))}` : ''}</small>
           <b>${esc(c.nome)}</b><span class="sino-conf"><i class="fas fa-clock"></i> Curso em atraso</span></span>
         <span class="tag urgente">Atrasado</span></button>`).join('');
-    let itensReu = reus.map((r) => `<button type="button" class="sino-item importante" data-reuniao="${esc(r.id)}">
+    let itensReu = reus.map((r) => `<button type="button" class="sino-item importante" data-reuniao="${esc(r.id)}" data-rdata="${esc(r.data || '')}">
         <span class="sino-ic"><i class="fas fa-calendar-check"></i></span>
         <span class="sino-txt"><small>Reunião · ${esc(String(r.data).split('-').reverse().join('/'))}${r.hora ? ` · ${esc(r.hora)}` : ''}</small>
           <b>${esc(r.titulo)}</b><span class="sino-conf"><i class="fas fa-clipboard-check"></i> Não concluída: registre a ata ou o status</span></span>
@@ -2672,13 +2682,13 @@
     const hm = new Date(), agoraHM = `${String(hm.getHours()).padStart(2, '0')}:${String(hm.getMinutes()).padStart(2, '0')}`;
     const itensHoje = hojeR.map((r) => {
       const ja = r.hora && r.hora <= agoraHM;
-      return `<button type="button" class="sino-item normal" data-reuniao="${esc(r.id)}">
+      return `<button type="button" class="sino-item normal" data-reuniao="${esc(r.id)}" data-rdata="${esc(r.data || '')}">
         <span class="sino-ic"><i class="fas fa-calendar-day"></i></span>
         <span class="sino-txt"><small>Reunião · hoje${r.hora ? ` · ${esc(r.hora)}${r.fim ? `–${esc(r.fim)}` : ''}` : ''}</small>
           <b>${esc(r.titulo)}</b><span class="sino-conf"><i class="fas fa-clock"></i> ${ja ? 'Acontecendo agora' : 'Agendada para hoje'}</span></span>
         <span class="tag ${ja ? 'urgente' : 'normal'}">${ja ? 'Agora' : 'Hoje'}</span></button>`;
     }).join('');
-    const itensAvR = avR.map((a) => `<button type="button" class="sino-item normal" data-reuniao="${esc(a.id || '')}">
+    const itensAvR = avR.map((a) => `<button type="button" class="sino-item normal" data-reuniao="${esc(a.id || '')}" data-rdata="${esc(a.data || '')}">
         <span class="sino-ic"><i class="fas fa-calendar-plus"></i></span>
         <span class="sino-txt"><small>Reunião${a.data && !a.data.startsWith('9999') ? ` · ${esc(a.data.split('-').reverse().join('/'))}` : ''}</small>
           <b>${esc(a.titulo)}</b>${a.msg ? `<span class="sino-conf"><i class="fas fa-pen"></i> ${esc(a.msg)}</span>` : ''}</span>
