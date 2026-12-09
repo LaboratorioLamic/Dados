@@ -372,7 +372,18 @@ function _refreshBell() {
     const b = document.getElementById('reuBellBadge');
     if (b) { b.textContent = n; b.classList.toggle('hidden', !n); }
     // Portal (js/app.js) lê este total para acender a bolinha no link "#reunioes"
-    try { localStorage.setItem('reunioesSino', JSON.stringify({ n, user: _me().id, ts: Date.now() })); } catch (_) {}
+    // + reuniões dos últimos 7 dias já encerradas e ainda não concluídas (status 'agendada') para o sino do portal
+    const t = _today();
+    const pend = _occurrences(_addDays(t, -7), t)
+        .filter(o => !o.excluida && o.status === 'agendada' && _isMine(o.r) && _ended(o.day || o.date, o.r.horaFim))
+        .sort((a, b) => ((b.day || b.date) + (b.r.horaInicio || '')).localeCompare((a.day || a.date) + (a.r.horaInicio || '')))
+        .map(o => ({ id: o.base.id, data: o.day || o.date, titulo: o.r.titulo || 'Reunião', hora: o.r.horaInicio || '' }));
+    // reuniões de hoje ainda por acontecer e avisos (edição/inclusão) não lidos: itens reais para o sino do portal
+    const hoje = _todayMine().filter(o => o.status === 'agendada')
+        .map(o => ({ id: o.base.id, data: o.day || o.date, titulo: o.r.titulo || 'Reunião', hora: o.r.horaInicio || '', fim: o.r.horaFim || '' }));
+    const avisos = Object.values(_avisos).filter(a => a && !a.lido && _avisoVivo(a))
+        .map(a => ({ id: a.reuId, data: a.data, titulo: a.titulo || 'Reunião', msg: _avisoMsg(a) }));
+    try { localStorage.setItem('reunioesSino', JSON.stringify({ n, pend, hoje, avisos, user: _me().id, ts: Date.now() })); } catch (_) {}
     const p = document.getElementById('reuBellPanel');
     if (p && p.classList.contains('open')) _renderBell();
 }

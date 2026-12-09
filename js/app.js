@@ -706,9 +706,24 @@
     pararReunioes();
     if (!S.me) return;
     const calc = () => {
-      let n = 0;
-      try { const v = JSON.parse(localStorage.getItem('reunioesSino')); if (typeof v?.n === 'number') n = v.n; } catch {}
-      RS_.n = n; marcarPend();
+      let n = 0, pend = [], hoje = [], avs = [];
+      try {
+        const v = JSON.parse(localStorage.getItem('reunioesSino'));
+        if (typeof v?.n === 'number') n = v.n;
+        const arr = (x) => (Array.isArray(x) ? x.filter(Boolean) : []);
+        pend = arr(v?.pend); hoje = arr(v?.hoje); avs = arr(v?.avisos);
+        // gravado por versão antiga da Auditoria (só o total): item genérico até a Auditoria recarregar
+        if (n > 0 && !v?.hoje && !v?.avisos) avs = [{ id: '', data: '9999-12-31', titulo: `${n} notificaç${n > 1 ? 'ões' : 'ão'} de reunião`, msg: 'Abra Reuniões para ver a lista' }];
+      } catch {}
+      // a lista pode ter sido gravada dias atrás: pendentes só dos últimos 7 dias; "hoje" só se for hoje e não terminou
+      const d = new Date(), dia = (x) => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`;
+      const hj = dia(d), lim = dia(new Date(Date.now() - 7 * 864e5)), agora = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+      pend = pend.filter((r) => r.data >= lim);
+      hoje = hoje.filter((r) => r.data === hj && (!r.fim || r.fim > agora));
+      avs = avs.filter((a) => (a.data || '') >= hj);
+      const novo = JSON.stringify([pend, hoje, avs]), mudou = novo !== RS_.json;
+      RS_.n = n; RS_.pend = pend; RS_.hoje = hoje; RS_.avisos = avs; RS_.json = novo; marcarPend();
+      if (mudou) desenharSino();
     };
     const st = (ev) => { if (ev.key === 'reunioesSino') calc(); };
     addEventListener('storage', st);
@@ -716,7 +731,9 @@
     calc();
     RS_.off = () => { removeEventListener('storage', st); clearInterval(t); };
   }
-  function pararReunioes() { RS_.off?.(); RS_.off = null; RS_.n = 0; marcarPend(); }
+  function pararReunioes() { RS_.off?.(); RS_.off = null; RS_.n = 0; RS_.pend = []; RS_.hoje = []; RS_.avisos = []; RS_.json = ''; marcarPend(); }
+  // link do menu que abre a Auditoria em #reunioes (para o sino)
+  const linkReu = () => (S.mods || []).flatMap((m) => m._links || []).find((l) => ehLinkReu(l.url));
 
   // UniLAMIC: treinamentos pendentes do usuário (js/unilamic-pendentes.js) acendem UniLAMIC › Universidade LAMIC.
   const US_ = { n: 0, off: null, atrasados: [] };
@@ -2605,6 +2622,13 @@
       if (it) { abrir(false); fecharViewer(); irParaAviso(it.dataset.aviso); }
       const cu = e.target.closest('[data-curso]');
       if (cu) { abrir(false); abrirViewer(`modulos/Treinamentos/${cu.dataset.curso}`, `UniLAMIC · ${cu.dataset.nome}`); }
+      if (e.target.closest('[data-reuniao]')) {
+        abrir(false);
+        // link "#reunioes" do menu; senão qualquer link da Auditoria aberto na aba de reuniões; senão o módulo direto
+        const l = linkReu(), la = l || (S.mods || []).flatMap((m) => m._links || []).find((x) => /auditoriaIamic\//i.test(urlLink(x.url || '')));
+        const url = la ? urlLink(la.url).split('#')[0] + '#reunioes' : 'modulos/auditoriaIamic/index.html#reunioes';
+        abrirViewer(urlSegura(url), 'Reuniões');
+      }
     });
     document.addEventListener('click', () => abrir(false));
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape') abrir(false); });
@@ -2627,7 +2651,9 @@
     const w = montarSino();
     const pend = S.sinoAvisos || [];
     const cursos = US_.atrasados || [];
-    const n = pend.length + cursos.length;
+    const reus = RS_.pend || [];
+    const hojeR = RS_.hoje || [], avR = RS_.avisos || [];
+    const n = pend.length + cursos.length + reus.length + hojeR.length + avR.length;
     if (!n || (!pend.length && $('#viewer'))) { w.hidden = true; w.classList.remove('aberto'); $('.sino-painel', w).hidden = true; return; }
     const novos = S.sinoNovos || new Set();
     $('.sino-n', w).textContent = n > 99 ? '99+' : n;
@@ -2638,7 +2664,27 @@
         <span class="sino-txt"><small>UniLAMIC · ${esc(c.catNome)}${c.fim ? ` · prazo ${esc(dataBR(c.fim))}` : ''}</small>
           <b>${esc(c.nome)}</b><span class="sino-conf"><i class="fas fa-clock"></i> Curso em atraso</span></span>
         <span class="tag urgente">Atrasado</span></button>`).join('');
-    $('.sino-lista', w).innerHTML = itensCursos + pend.slice().sort((a, b) => (b.criado_em || 0) - (a.criado_em || 0)).slice(0, 20).map((a) => {
+    let itensReu = reus.map((r) => `<button type="button" class="sino-item importante" data-reuniao="${esc(r.id)}">
+        <span class="sino-ic"><i class="fas fa-calendar-check"></i></span>
+        <span class="sino-txt"><small>Reunião · ${esc(String(r.data).split('-').reverse().join('/'))}${r.hora ? ` · ${esc(r.hora)}` : ''}</small>
+          <b>${esc(r.titulo)}</b><span class="sino-conf"><i class="fas fa-clipboard-check"></i> Não concluída: registre a ata ou o status</span></span>
+        <span class="tag importante">Pendente</span></button>`).join('');
+    const hm = new Date(), agoraHM = `${String(hm.getHours()).padStart(2, '0')}:${String(hm.getMinutes()).padStart(2, '0')}`;
+    const itensHoje = hojeR.map((r) => {
+      const ja = r.hora && r.hora <= agoraHM;
+      return `<button type="button" class="sino-item normal" data-reuniao="${esc(r.id)}">
+        <span class="sino-ic"><i class="fas fa-calendar-day"></i></span>
+        <span class="sino-txt"><small>Reunião · hoje${r.hora ? ` · ${esc(r.hora)}${r.fim ? `–${esc(r.fim)}` : ''}` : ''}</small>
+          <b>${esc(r.titulo)}</b><span class="sino-conf"><i class="fas fa-clock"></i> ${ja ? 'Acontecendo agora' : 'Agendada para hoje'}</span></span>
+        <span class="tag ${ja ? 'urgente' : 'normal'}">${ja ? 'Agora' : 'Hoje'}</span></button>`;
+    }).join('');
+    const itensAvR = avR.map((a) => `<button type="button" class="sino-item normal" data-reuniao="${esc(a.id || '')}">
+        <span class="sino-ic"><i class="fas fa-calendar-plus"></i></span>
+        <span class="sino-txt"><small>Reunião${a.data && !a.data.startsWith('9999') ? ` · ${esc(a.data.split('-').reverse().join('/'))}` : ''}</small>
+          <b>${esc(a.titulo)}</b>${a.msg ? `<span class="sino-conf"><i class="fas fa-pen"></i> ${esc(a.msg)}</span>` : ''}</span>
+        <span class="tag normal">Aviso</span></button>`).join('');
+    itensReu = itensHoje + itensAvR + itensReu;
+    $('.sino-lista', w).innerHTML = itensReu + itensCursos +pend.slice().sort((a, b) => (b.criado_em || 0) - (a.criado_em || 0)).slice(0, 20).map((a) => {
       const pr = a.prioridade || 'normal';
       return `<button type="button" class="sino-item ${esc(pr)}" data-aviso="${esc(a.id)}">
         <span class="sino-ic"><i class="fas ${pr === 'urgente' ? 'fa-triangle-exclamation' : pr === 'importante' ? 'fa-circle-exclamation' : 'fa-bell'}"></i></span>

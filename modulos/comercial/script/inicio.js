@@ -111,6 +111,14 @@ function sinoVerExames(k) {
   irPara('exames');
 }
 
+// Lote: até 8 mnemônicos dos exames (sem repetir entre tabelas) e "+n" com o restante
+function sinoMnems(ps) {
+  const mn = [...new Set(ps.flatMap(x => Object.keys(x.itens || {}).map(k => ESTADO.exames[k]?.mn).filter(Boolean)))];
+  if (!mn.length) return '';
+  const ex = mn.length - 8;
+  return `<span class="sino-mn">${mn.slice(0, 8).map(m => `<span>${esc(m)}</span>`).join('')}${ex > 0 ? `<span class="mais" title="${esc(mn.slice(8).join(', '))}">+${ex}</span>` : ''}</span>`;
+}
+
 function sinoPainelPropostas() {
   const todas = sinoPendentes(), minhas = todas.filter(propostaMinha).length;
   if (!minhas || minhas === todas.length) _sinoFiltro = '';
@@ -133,6 +141,7 @@ function sinoPainelPropostas() {
             ${r.media != null ? `<span title="Variação média sobre o preço de hoje">média ${r.media > 0 ? '+' : ''}${pct(r.media)}</span>` : ''}
             ${r.abaixo ? `<span class="bad" title="Preços abaixo do ${r.pisoNome}"><i class="fa-solid fa-circle-xmark"></i>${r.abaixo} abaixo do ${r.pisoNome}</span>` : ''}
           </span>
+          ${um ? '' : sinoMnems(p.ps)}
           ${p.justificativa ? `<span class="sino-j">${esc(p.justificativa)}</span>` : ''}
         </span>
         <i class="fa-solid fa-chevron-right sino-go"></i></button>`; }).join('')
