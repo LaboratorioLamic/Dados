@@ -397,7 +397,7 @@ function _refreshBell() {
     // reuniões de hoje ainda por acontecer e avisos (edição/inclusão) não lidos: itens reais para o sino do portal
     const hoje = _todayMine().filter(o => o.status === 'agendada')
         .map(o => ({ id: o.base.id, data: o.day || o.date, titulo: o.r.titulo || 'Reunião', hora: o.r.horaInicio || '', fim: o.r.horaFim || '' }));
-    const avisos = Object.values(_avisos).filter(a => a && !a.lido && _avisoVivo(a))
+    const avisos = Object.values(_avisos).filter(a => a && !a.lido && a.tipo === 'add' && _avisoVivo(a))   // edições não vão para o portal
         .map(a => ({ id: a.reuId, data: a.data, titulo: a.titulo || 'Reunião', msg: _avisoMsg(a) }));
     try { localStorage.setItem('reunioesSino', JSON.stringify({ n, pend, hoje, avisos, user: _me().id, ts: Date.now() })); } catch (_) {}
     const p = document.getElementById('reuBellPanel');

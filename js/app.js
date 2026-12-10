@@ -720,7 +720,7 @@
       const hj = dia(d), lim = dia(new Date(Date.now() - 7 * 864e5)), agora = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
       pend = pend.filter((r) => r.data >= lim);
       hoje = hoje.filter((r) => r.data === hj && (!r.fim || r.fim > agora));
-      avs = avs.filter((a) => (a.data || '') >= hj);
+      avs = avs.filter((a) => (a.data || '') >= hj && !/ editou "/.test(a.msg || ''));   // edição de reunião não entra no sino
       const novo = JSON.stringify([pend, hoje, avs]), mudou = novo !== RS_.json;
       RS_.n = n; RS_.pend = pend; RS_.hoje = hoje; RS_.avisos = avs; RS_.json = novo; marcarPend();
       if (mudou) desenharSino();
