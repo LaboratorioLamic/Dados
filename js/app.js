@@ -851,7 +851,7 @@
       // barra do usuário (nome, perfil, senha, configurações, sair) volta junto, no mesmo lugar
       topo?.animate([{ opacity: 0, transform: 'translateY(-14px) scale(.96)' }, { opacity: 1, transform: 'none' }], { duration: 520, delay: 60, easing: EASE, fill: 'backwards' });
       b.classList.remove('lat-saindo'); b.classList.add('lat-viewer');
-      lat.animate([
+      desenharSino();      lat.animate([
         { opacity: 0, boxShadow: SOMBRA0, transform: 'translateY(-18px) scale(.96)', clipPath: 'inset(-40px -40px 100% -40px round 60px)' },
         { opacity: 1, boxShadow: SOMBRA, transform: 'none', clipPath: 'inset(-40px -40px -40px -40px round 60px)' },
       ], { duration: 700, easing: EASE });
@@ -863,6 +863,7 @@
     if (!b.classList.contains('lat-viewer')) return;
     fecharPainel();
     b.classList.add('lat-saindo');
+    desenharSino();
     topo?.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(-10px) scale(.97)' }], { duration: 260, easing: 'cubic-bezier(.4,0,.6,1)', fill: 'forwards' });
     const an = lat.animate([
       { opacity: 1, boxShadow: SOMBRA, transform: 'none', clipPath: 'inset(-40px -40px -40px -40px round 60px)' },
@@ -2649,9 +2650,15 @@
   function posicionarSino() {
     const w = $('#sino'), t = $('.topo-dir');
     if (!w || !t) return;
-    const r = t.getBoundingClientRect();
+    // posição final da barra, sem o transform da animação de entrada (senão o sino nasce deslocado)
+    // offsetLeft/offsetTop ignoram transform
+    let x = 0, y = 0, e = t, fixo = false;
+    while (e) { x += e.offsetLeft; y += e.offsetTop; if (getComputedStyle(e).position === 'fixed') fixo = true; e = e.offsetParent; }
+    if (!fixo) { x -= scrollX; y -= scrollY; }
+    const r = { left: x, top: y, height: t.offsetHeight };
     w.style.top = `${r.top + (r.height - 44) / 2}px`;
-    w.style.right = `${innerWidth - r.left + 8}px`;
+    // clientWidth (sem a barra de rolagem): no início há scrollbar, no sistema aberto não
+    w.style.right = `${document.documentElement.clientWidth - r.left + 8}px`;
   }
   addEventListener('resize', () => posicionarSino());
   // Avisos pendentes + cursos do UniLAMIC em atraso (só os atrasados; ver iniciarUnilamic).
@@ -2664,7 +2671,9 @@
     const reus = RS_.pend || [];
     const hojeR = RS_.hoje || [], avR = RS_.avisos || [];
     const n = pend.length + cursos.length + reus.length + hojeR.length + avR.length;
-    if (!n || (!pend.length && $('#viewer'))) { w.hidden = true; w.classList.remove('aberto'); $('.sino-painel', w).hidden = true; return; }
+    // com sistema aberto, só aparece se houver aviso pendente ou se a lateral (botão Home) estiver aberta
+    const latAberta = document.body.classList.contains('lat-viewer') && !document.body.classList.contains('lat-saindo');
+    if (!n || (!pend.length && $('#viewer') && !latAberta)) { w.hidden = true; w.classList.remove('aberto'); $('.sino-painel', w).hidden = true; return; }
     const novos = S.sinoNovos || new Set();
     $('.sino-n', w).textContent = n > 99 ? '99+' : n;
     w.classList.toggle('urgente', pend.some((a) => a.prioridade === 'urgente'));
