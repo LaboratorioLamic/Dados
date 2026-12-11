@@ -574,8 +574,9 @@ function abrirLote(id, pend) {
       <div class="pp-barra">${htmlVistaPP(`() => abrirLote('${id}', ${!!pend})`)}</div>${quadros}`,
     rodape: edita ? `<button class="btn" style="margin-right:auto" onclick="fecharGaveta()">Fechar</button>
       <span id="lote-edicao" style="display:contents">${htmlEdicaoLote()}</span>
+      ${L.autorId === usuarioAtual().id ? `<button class="btn perigo-txt" onclick="cancelarLote('${id}')" title="Retira o envio: as tabelas deixam de aguardar aprovação"><i class="fa-solid fa-ban"></i>Cancelar</button>` : ''}
       ${revisa ? `<button class="btn pri" id="lote-aprovar" onclick="aprovarLote('${id}')">${rotuloAprovarLote(L.ps.length)}</button>` : ''}`
-      : `${L.ps.every(podeReverterProp) ? `<button class="btn perigo-txt" style="margin-right:auto" onclick="reverterPropostas(${esc(JSON.stringify(L.ps.map(p => p.id)))})" title="Volta os preços ao valor de antes e marca como cancelada"><i class="fa-solid fa-clock-rotate-left"></i>Reverter</button>` : ''}${L.ps.every(podeExcluirProp) ? `<button class="btn perigo-txt" style="margin-right:auto" onclick="excluirPropostas(${esc(JSON.stringify(L.ps.map(p => p.id)))})"><i class="fa-solid fa-trash"></i>Excluir do histórico</button>` : ''}<button class="btn" onclick="fecharGaveta()">Fechar</button>`
+      : `${pend && L.autorId === usuarioAtual().id ? `<button class="btn perigo-txt" style="margin-right:auto" onclick="cancelarLote('${id}')"><i class="fa-solid fa-ban"></i>Cancelar</button>` : ''}${L.ps.every(podeReverterProp) ? `<button class="btn perigo-txt" style="margin-right:auto" onclick="reverterPropostas(${esc(JSON.stringify(L.ps.map(p => p.id)))})" title="Volta os preços ao valor de antes e marca como cancelada"><i class="fa-solid fa-clock-rotate-left"></i>Reverter</button>` : ''}${L.ps.every(podeExcluirProp) ? `<button class="btn perigo-txt" style="margin-right:auto" onclick="excluirPropostas(${esc(JSON.stringify(L.ps.map(p => p.id)))})"><i class="fa-solid fa-trash"></i>Excluir do histórico</button>` : ''}<button class="btn" onclick="fecharGaveta()">Fechar</button>`
   });
 }
 
@@ -1010,6 +1011,23 @@ async function decidirProposta(id, status) {
     registrar('tabelas', `${p.alvoNome}: proposta ${status} (${p.n} preço(s))`, { proposta: id, motivo: motivo || null });
     toast(status === 'cancelada' ? 'Proposta cancelada' : 'Proposta rejeitada');
   }
+  fecharGaveta();
+  renderTela();
+}
+
+// Autor cancela o lote inteiro (todas as propostas ainda pendentes). Preços não mudam.
+async function cancelarLote(id) {
+  const L = lotesHistorico(false, true).find(l => l.id === id), u = usuarioAtual();
+  const ps = (L?.ps || []).filter(p => p.status === 'pendente' && p.autorId === u.id);
+  if (!ps.length) return toast('Lote já decidido', 'erro');
+  const ok = await confirmar({ titulo: 'Cancelar proposta?', texto: `${ps.length} tabela(s) deixam de aguardar aprovação. Os preços atuais não mudam.`, botao: 'Cancelar proposta', perigo: true });
+  if (!ok) return;
+  const decisao = { por: u.nome, porId: u.id, em: DB.agora(), motivo: null }, upd = {};
+  ps.forEach(p => { upd[`propostas/${p.id}/status`] = 'cancelada'; upd[`propostas/${p.id}/decisao`] = decisao; });
+  await DB.mesclar('/', upd);
+  ps.forEach(p => registrar('tabelas', `${p.alvoNome}: proposta cancelada (${p.n} preço(s))`, { proposta: p.id }));
+  _loteRev = {};
+  toast(`Proposta cancelada · ${ps.length} tabela(s)`);
   fecharGaveta();
   renderTela();
 }

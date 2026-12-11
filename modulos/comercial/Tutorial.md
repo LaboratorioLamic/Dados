@@ -1,6 +1,6 @@
 # COMERCIAL LAMIC — Tutoriais
 
-Revisão: 02/12/2026 · 30 tutoriais · fonte de verdade: [`script/tutoriais.js`](script/tutoriais.js)
+Revisão: 11/12/2026 · 30 tutoriais · fonte de verdade: [`script/tutoriais.js`](script/tutoriais.js)
 
 > **Regra de manutenção (para pessoas e para o Claude)**
 >
@@ -31,7 +31,7 @@ Revisão: 02/12/2026 · 30 tutoriais · fonte de verdade: [`script/tutoriais.js`
 | 12 | `custos-apoio` | Custos | Laboratórios de apoio | custos:ver | 5 |
 | 13 | `tabelas-editar` | Tabelas de Preço | Editar preços na tabela | tabelas:editar | 13 |
 | 14 | `tabelas-nova` | Tabelas de Preço | Criar nova tabela | tabelas:criar | 11 |
-| 15 | `tabelas-aprovar` | Tabelas de Preço | Aprovar ou rejeitar proposta | tabelas:aprovar | 14 |
+| 15 | `tabelas-aprovar` | Tabelas de Preço | Aprovar ou rejeitar proposta | tabelas:aprovar | 15 |
 | 16 | `tabelas-historico` | Tabelas de Preço | Histórico de propostas | tabelas:ver | 8 |
 | 17 | `tabelas-hierarquia` | Tabelas de Preço | Hierarquia de valor | tabelas:ver | 5 |
 | 18 | `tabelas-labs-conv` | Tabelas de Preço | Laboratórios apoiados e conveniados | tabelas:criar | 10 |
@@ -348,15 +348,16 @@ Revisão: 02/12/2026 · 30 tutoriais · fonte de verdade: [`script/tutoriais.js`
 | 3 | `#prop-corpo tbody tr.row[onclick^="abrirProposta"]` | clique · condicional | **Abra a proposta** — Clique em uma proposta pendente. |
 | 4 | `#gaveta .dr-b` | ver · espera `#gaveta.open` · condicional | **Revise** — Preço de hoje → preço proposto, margem e alertas de piso de cada exame, com a justificativa do autor. O valor proposto pode ser revisado no campo, com a vírgula automática: vale o que estiver digitado, mesmo sem Enter. |
 | 5 | `#gaveta [onclick^="aprovarLote"]` | ver · condicional | **Aprovar o lote** — Abriu um lote: as tabelas enviadas juntas. Os valores propostos podem ser revisados aqui mesmo, no Analítico ou no Sintético; ao aprovar, vale o revisado. Aprovar lote publica todas de uma vez; o link detalhe de cada tabela abre a proposta dela para editar ou rejeitar só ela. |
-| 6 | `#vig-aprov .vig-sel` | ver · condicional | **Vigência** — Como enviado mantém a data de cada exame; as outras opções trocam a data de todos. Data futura: o preço fica agendado, entra em vigor no dia e só então vai para Atualizar no UniLab. Data que já passou vale ao aprovar. |
-| 7 | `#pp-arred-w` | ver · condicional | **Arredondar** — Arredonda todos os valores propostos ao múltiplo mais próximo de R$ 1, 5, 10 ou 100: viram valores revisados. Clique de novo no ativo para voltar ao proposto. |
-| 8 | `#pp-motivo` | digitar (sugestão: "Aprovado no treinamento") · condicional | **Observação** — Opcional para aprovar; obrigatória para rejeitar. |
-| 9 | `#gaveta .dr-f` | ver · condicional | **Decida** — Rejeitar devolve ao autor com a observação. Aprovar e publicar aplica os preços na tabela: se nenhum valor ficar diferente do UniLab, publica direto. |
-| 10 | `#pp-aprovar` | clique · condicional · avança se deu certo | **Aprovar e publicar** — Clique em Aprovar e publicar. |
-| 11 | `#modal .modal-card` | ver · condicional | **Valor atualizado no UniLab?** — Aparece em qualquer publicação quando o valor publicado fica diferente do salvo no UniLab. Lista só os exames ainda não marcados (ou com valor alterado na aprovação): os já marcados no envio não aparecem. |
-| 12 | `#modal .fx-conf` | ver · condicional | **Já lançado no UniLab?** — Ligue os exames cujo novo valor já foi lançado no sistema do laboratório: a tabela do sistema no banco recebe o valor publicado. Os desligados ficam pendentes no sino, em Atualizar no UniLab. Marcar todos e Inverter agilizam. |
-| 13 | `#modal [data-r="1"]` | clique · condicional · avança se deu certo | **Publicar** — Clique em Aprovar e publicar. Voltar retorna à proposta sem publicar. |
-| 14 | — (cartão central) | ver | **Pronto!** — Na vida real, os preços aprovados ficam publicados e o autor vê a decisão no histórico. Para desfazer uma aprovação, veja Histórico de propostas. |
+| 6 | `#gaveta [onclick^="cancelarLote"]` | ver · condicional | **Cancelar o envio** — Só para quem enviou: Cancelar retira o lote inteiro da aprovação. As tabelas ficam como canceladas no histórico e os preços atuais não mudam. |
+| 7 | `#vig-aprov .vig-sel` | ver · condicional | **Vigência** — Como enviado mantém a data de cada exame; as outras opções trocam a data de todos. Data futura: o preço fica agendado, entra em vigor no dia e só então vai para Atualizar no UniLab. Data que já passou vale ao aprovar. |
+| 8 | `#pp-arred-w` | ver · condicional | **Arredondar** — Arredonda todos os valores propostos ao múltiplo mais próximo de R$ 1, 5, 10 ou 100: viram valores revisados. Clique de novo no ativo para voltar ao proposto. |
+| 9 | `#pp-motivo` | digitar (sugestão: "Aprovado no treinamento") · condicional | **Observação** — Opcional para aprovar; obrigatória para rejeitar. |
+| 10 | `#gaveta .dr-f` | ver · condicional | **Decida** — Rejeitar devolve ao autor com a observação. Aprovar e publicar aplica os preços na tabela: se nenhum valor ficar diferente do UniLab, publica direto. |
+| 11 | `#pp-aprovar` | clique · condicional · avança se deu certo | **Aprovar e publicar** — Clique em Aprovar e publicar. |
+| 12 | `#modal .modal-card` | ver · condicional | **Valor atualizado no UniLab?** — Aparece em qualquer publicação quando o valor publicado fica diferente do salvo no UniLab. Lista só os exames ainda não marcados (ou com valor alterado na aprovação): os já marcados no envio não aparecem. |
+| 13 | `#modal .fx-conf` | ver · condicional | **Já lançado no UniLab?** — Ligue os exames cujo novo valor já foi lançado no sistema do laboratório: a tabela do sistema no banco recebe o valor publicado. Os desligados ficam pendentes no sino, em Atualizar no UniLab. Marcar todos e Inverter agilizam. |
+| 14 | `#modal [data-r="1"]` | clique · condicional · avança se deu certo | **Publicar** — Clique em Aprovar e publicar. Voltar retorna à proposta sem publicar. |
+| 15 | — (cartão central) | ver | **Pronto!** — Na vida real, os preços aprovados ficam publicados e o autor vê a decisão no histórico. Para desfazer uma aprovação, veja Histórico de propostas. |
 
 ### Histórico de propostas
 

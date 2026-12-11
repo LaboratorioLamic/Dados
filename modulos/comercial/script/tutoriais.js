@@ -456,6 +456,8 @@ const TUTORIAIS = [
         texto: 'Preço de hoje → preço proposto, margem e alertas de piso de cada exame, com a justificativa do autor. O valor proposto pode ser revisado no campo, com a vírgula automática: vale o que estiver digitado, mesmo sem Enter.' },
       { alvo: '#gaveta [onclick^="aprovarLote"]', titulo: 'Aprovar o lote', icone: 'fa-layer-group', acao: 'ver', pular: () => !qsTut('#gaveta [onclick^="aprovarLote"]'),
         texto: 'Abriu um <b>lote</b>: as tabelas enviadas juntas. Os valores propostos podem ser revisados aqui mesmo, no Analítico ou no Sintético; ao aprovar, vale o revisado. <b>Aprovar lote</b> publica todas de uma vez; o link <b>detalhe</b> de cada tabela abre a proposta dela para editar ou rejeitar só ela.' },
+      { alvo: '#gaveta [onclick^="cancelarLote"]', titulo: 'Cancelar o envio', icone: 'fa-ban', acao: 'ver', pular: () => !qsTut('#gaveta [onclick^="cancelarLote"]'),
+        texto: 'Só para <b>quem enviou</b>: <b>Cancelar</b> retira o lote inteiro da aprovação. As tabelas ficam como <b>canceladas</b> no histórico e os preços atuais não mudam.' },
       { alvo: '#vig-aprov .vig-sel', titulo: 'Vigência', icone: 'fa-calendar-day', acao: 'ver', pular: () => !qsTut('#vig-aprov .vig-sel'),
         texto: '<b>Como enviado</b> mantém a data de cada exame; as outras opções trocam a data de todos. Data futura: o preço fica <b>agendado</b>, entra em vigor no dia e só então vai para <b>Atualizar no UniLab</b>. Data que já passou vale ao aprovar.' },
       { alvo: '#pp-arred-w', titulo: 'Arredondar', icone: 'fa-coins', acao: 'ver', pular: () => !qsTut('#pp-arred-w'),
