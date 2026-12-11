@@ -1,10 +1,15 @@
 // Atendentes e filtros dinâmicos da tabela
 
-// FETCH ATENDENTES
+// ATENDENTES: usuários ativos do sistema (Dados LAMIC /usuarios + status na Agenda).
+// A planilha antiga (Apps Script) não é mais usada.
 async function loadAtendentes() {
     try {
-        const response = await fetch("https://script.google.com/macros/s/AKfycbzUd6efhfzkCmYd88_eIIL6dGIQxIINsw-6Y_qM3PRemUbZ06obtF9xKY1S8WRfvXyq9Q/exec");
-        atendentesList = await response.json();
+        const usuarios = await _usuariosDaAgenda();
+        atendentesList = [...new Set(usuarios
+            .filter(u => u.active !== false)
+            .map(u => String(u.fullName || '').trim().toUpperCase())
+            .filter(Boolean))]
+            .sort((a, b) => a.localeCompare(b, 'pt-BR'));
         updateFilterDropdowns();
         populateRegAttendentesList();
     } catch (e) { console.error("Erro ao carregar atendentes", e); }
