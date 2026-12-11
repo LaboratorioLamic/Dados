@@ -1,4 +1,4 @@
-const CACHE_NAME = 'lamic-l2l-v1';
+const CACHE_NAME = 'lamic-l2l-v2';
 const urlsToCache = [
   '/',
   '/index.html',

@@ -828,7 +828,7 @@
         const e = exames?.[k], c = catalogo?.[k] || {}, valor = pLab[k] ?? pTab[k];
         if (!e || e.ativo === false || !(valor >= 0)) return null;
         const d = c.prazoDias ?? e.prazoDias, dias = d != null && !isNaN(d) ? +d : diasDoTexto(c.prazo || e.prazo);
-        const x = { k, mn: String(e.mn || c.mn || k), nome: String(c.nome || e.descricao || e.mn || k), material: String(c.material || e.material || ''),
+        const x = { k, mn: String(e.mn || c.mn || k), nome: String(e.descricao || c.nome || e.mn || k), material: String(c.material || e.material || ''),
           dias, prazo: prazoTexto(d) || String(c.prazo || e.prazo || ''), valor: +valor, neg: pLab[k] != null, secoes: secoesDe(c), anexos: anexosDe(c) };
         x.instrucao = Object.keys(x.secoes).length > 0;
         x.busca = soLetras(x.mn + x.nome + x.material);
@@ -855,7 +855,31 @@
         <div class="avatar" style="background:${corAvatar(acesso.id)}">${esc(iniciais(acesso.nome))}</div>`;
       desenharTela();
       window.scrollTo(0, 0);
+      ouvirComercial();
       DB.gravar(`l2l/acessos/${id}/ultimoAcesso`, DB.agora()).catch(() => {});
+    }
+
+    // Tempo real: qualquer mudança no Comercial (exames, catálogo, tabelas, laboratórios) recarrega a lista.
+    // A primeira resposta de cada nó é o estado já carregado: ignorada.
+    let _ouvindo = false, _recarga = null;
+    function ouvirComercial() {
+      if (_ouvindo) return;
+      _ouvindo = true;
+      ['exames', 'catalogo', 'tabelas', ...(acesso.id !== 'lamic' ? [`laboratorios/${acesso.id}`] : [])].forEach(n => {
+        let primeira = true;
+        DB.ouvir(n, () => { if (primeira) { primeira = false; return; } recarregarTempoReal(); });
+      });
+    }
+    function recarregarTempoReal() {
+      clearTimeout(_recarga);
+      _recarga = setTimeout(async () => {
+        if (!acesso) return;
+        try {
+          await carregarDados(acesso.id);
+          // digitando na busca: só a lista, para não perder o foco
+          if (document.activeElement?.closest?.('#page input')) desenharLista(); else desenharTela();
+        } catch (e) { if (e.l2l) sair(e.message); else console.error(e); }
+      }, 800);
     }
 
     async function atualizar(b) {
