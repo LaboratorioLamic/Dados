@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<title>Dashboard – Auditoria LAMIC</title>
+<title>Dashboard – Gestão Operacional</title>
 
 <script>if(localStorage.getItem('darkMode')==='true')document.documentElement.classList.add('dark-mode-pre');</script>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
@@ -117,6 +117,7 @@
 <link rel="stylesheet" href="css/perf-base.css">
 <link rel="stylesheet" href="css/perfmode.css">
 <link rel="stylesheet" href="css/imgviewer.css">
+<link rel="stylesheet" href="css/tutorial.css">
 </head>
 <body>
 <script src="lamic-carregando.js" data-nome="Auditoria"></script>
@@ -148,7 +149,7 @@
             <i class="fas fa-rotate-right" id="reconnectIcon"></i>
             <span>Reconectar</span>
         </button>
-        <p class="offline-footer">Auditoria LAMIC &mdash; Sistema de Gestão</p>
+        <p class="offline-footer">Gestão Operacional &mdash; LAMIC</p>
     </div>
 </div>
 
@@ -190,7 +191,7 @@
 <div id="bootLoader" aria-live="polite" aria-busy="true" role="status">
     <div class="boot-box">
         <div class="boot-logo"><i class="fa-solid fa-layer-group"></i></div>
-        <h2>Auditoria LAMIC</h2>
+        <h2>Gestão Operacional</h2>
         <p id="bootLoaderStep">Conectando ao servidor...</p>
         <div class="boot-bar"><div class="boot-bar-fill" id="bootLoaderBar"></div></div>
         <div class="boot-hint" id="bootLoaderHint">Sincronizando com o banco de dados</div>
@@ -201,7 +202,7 @@
 <aside class="sidebar">
     <div class="sidebar-logo">
         <i class="fa-solid fa-layer-group"></i>
-        Auditoria LAMIC
+        Gestão Operacional
     </div>
     <nav>
         <div class="sidebar-group-label">Visão Geral</div>
@@ -3737,5 +3738,7 @@
 <script defer src="script/setores-rh.js"></script>
 <script defer src="script/perm-ui.js"></script>
 <script defer src="script/chat-embed.js"></script>
+<script defer src="script/tutorial.js"></script>
+<script defer src="script/tutoriais.js"></script>
 </body>
 </html>

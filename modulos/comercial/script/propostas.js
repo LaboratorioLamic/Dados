@@ -345,9 +345,10 @@ function uniVs(kv, v) {
   document.querySelector(`[data-uv="${CSS.escape(kv)}"] .switch`)?.classList.toggle('on', _uniVs[kv]);
 }
 const uniVsTodos = v => Object.keys(_uniVs).forEach(kv => uniVs(kv, v ?? !_uniVs[kv]));
-async function perguntarUnilab(ls, botao = 'Publicar') {
+// novo = exame ainda não gravado (cadastro): não exige o exame no ESTADO
+async function perguntarUnilab(ls, botao = 'Publicar', novo = false) {
   if (!pode('exames', 'editar')) return new Set();
-  const div = ls.map(x => ({ ...x, cx: ctxAlvo(x.alvo) })).filter(x => x.cx && ESTADO.exames[x.k] && precisaVs(x.cx, x.k, x.para ?? null));
+  const div = ls.map(x => ({ ...x, cx: ctxAlvo(x.alvo) })).filter(x => x.cx && (novo || ESTADO.exames[x.k]) && precisaVs(x.cx, x.k, x.para ?? null));
   if (!div.length) return new Set();
   const varias = new Set(div.map(x => x.alvo)).size > 1, v = x => x != null ? fmt(x) : 'sem valor';
   _uniVs = Object.fromEntries(div.map(x => [`${x.alvo}|${x.k}`, false]));
@@ -590,7 +591,7 @@ function revisarLote(inp) {
   if (!it || !cx) return;
   const lido = lerMoeda(inp.value), v = lido == null ? null : Math.round(lido * 100) / 100, orig = it.para ?? null;
   const r = _loteRev[pid] ||= {};
-  if ((v != null && (isNaN(v) || v < 0)) || (v == null && cx.base) || v === orig) delete r[k]; else r[k] = v;
+  if ((v != null && (isNaN(v) || v < 0)) || (v == null && cx.base) || !precoDifere(v, orig)) delete r[k]; else r[k] = v;
   if (!Object.keys(r).length) delete _loteRev[pid];
   const rev = !!_loteRev[pid] && k in _loteRev[pid], x = linhaProposta(cx, k, it.de ?? null, rev ? v : orig);
   tr.querySelector('.price-in').classList.toggle('on', rev);
@@ -945,7 +946,7 @@ function revisarItem(inp) {
   const p = ESTADO.propostas[_propId], cx = p && ctxAlvo(p.alvo), tr = inp.closest('tr'), k = tr.dataset.k, it = p?.itens?.[k];
   if (!it || !cx) return;
   const lido = lerMoeda(inp.value), v = lido == null ? null : Math.round(lido * 100) / 100, orig = it.para ?? null;
-  if ((v != null && (isNaN(v) || v < 0)) || (v == null && cx.base) || v === orig) delete _propRev[k];
+  if ((v != null && (isNaN(v) || v < 0)) || (v == null && cx.base) || !precoDifere(v, orig)) delete _propRev[k];
   else _propRev[k] = v;
   const rev = k in _propRev, x = linhaProposta(cx, k, cx.salvo(k) ?? null, rev ? _propRev[k] : orig);
   tr.querySelector('.price-in').classList.toggle('on', rev);

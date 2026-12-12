@@ -342,7 +342,7 @@ window.LAMIC_SEED_MODULOS = [
     "ordem": 1
    },
    {
-    "nome": "Auditoria Geral",
+    "nome": "Gestão Operacional",
     "url": "modulos/auditoriaIamic/index.html",
     "icone": "fas fa-layer-group",
     "modo": "iframe",

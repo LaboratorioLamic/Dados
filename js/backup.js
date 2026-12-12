@@ -20,7 +20,7 @@
     { id: 'docs', nome: 'Documentos (POPs, protocolos, termos)', icone: 'fas fa-folder-open', nos: ['docs'] },
     { id: 'rh', nome: 'RH LAMIC', icone: 'fas fa-id-badge', nos: RH },
     { id: 'unilamic', nome: 'UniLAMIC (treinamentos)', icone: 'fas fa-graduation-cap', nos: ['uniadmin'] },
-    { id: 'auditoria', nome: 'Auditoria LAMIC', icone: 'fas fa-clipboard-check', nos: ['auditoria'] },
+    { id: 'auditoria', nome: 'Gestão Operacional', icone: 'fas fa-clipboard-check', nos: ['auditoria'] },
     { id: 'agenda', nome: 'Agenda de exames', icone: 'fas fa-calendar-check', nos: ['agenda'], por: { agenda: 'filho' } },
     { id: 'vacinas', nome: 'LAMIC Vacinas', icone: 'fas fa-syringe', nos: ['vacinas'] },
     { id: 'comercial', nome: 'Comercial (propostas, tabelas, L2L)', icone: 'fas fa-hand-holding-dollar', nos: ['comercial', 'comercial_acesso'] },

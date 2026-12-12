@@ -1118,6 +1118,13 @@ async function gravarDadosExame() {
       if (!esc) return;
       modoPreco = esc.modo; justProposta = esc.just;
     }
+    // UniLab: valores já lançados lá (só se o exame existe no UniLab). Marca vale ao aprovar/publicar.
+    let marcUni = new Set();
+    if (modoPreco && noUnilab) {
+      const ls = [...(preco > 0 ? [['particular', preco]] : []), ...tabs].map(([alvo, v]) => ({ alvo, k: id, mn, para: Math.round(v * 100) / 100 }));
+      marcUni = await perguntarUnilab(ls, modoPreco === 'publicar' ? 'Publicar' : 'Enviar para aprovação', true);
+      if (!marcUni) return;
+    }
     // valor negociado: o custo vira item manual da tabela do apoio e o exame já nasce vinculado a ele
     let itemApoio = null;
     if (_dx.origem === 'apoio' && _dx.negociado) {
@@ -1136,6 +1143,7 @@ async function gravarDadosExame() {
       dados.vinculoApoio = { apoioId: _dx.setorId, chave: k };
     }
     Object.assign(dados, { mn, precoPraticado: modoPreco === 'publicar' ? preco : null, criadoEm: DB.agora(),
+      ...(modoPreco === 'publicar' && marcUni.has(`particular|${id}`) ? { precoSistema: Math.round(preco * 100) / 100 } : {}),
       custoTeste: custo >= 0 ? Math.round(custo * 100) / 100 : null, custoOrigem: custo >= 0 ? 'manual' : null,
       negociado: _dx.origem === 'apoio' && _dx.negociado ? true : null, auditar: _dx.auditar || null, foraDoSistema: _dx.fora || null });
     await DB.gravar(`${CAMINHOS.exames}/${id}`, dados);
@@ -1151,7 +1159,7 @@ async function gravarDadosExame() {
       const alvos = [...(modoPreco === 'proposta' && preco > 0 ? [['particular', 'PARTICULAR', preco]] : []), ...tabs.map(([t, v]) => [t, ESTADO.tabelas[t].nome, v])];
       for (const [alvo, nome, v] of alvos) {
         const pid = DB.novaChave('propostas');
-        const p = { alvo, alvoNome: nome, itens: { [id]: { mn, de: null, para: Math.round(v * 100) / 100 } }, n: 1,
+        const p = { alvo, alvoNome: nome, itens: { [id]: { mn, de: null, para: Math.round(v * 100) / 100, sistemaOk: (sistemaSuportado(ctxAlvo(alvo)) && marcUni.has(`${alvo}|${id}`)) || null } }, n: 1,
           justificativa: justProposta || 'Exame recém criado', autor: u.nome, autorId: u.id, em: Date.now(), status: 'pendente', origem: 'cadastro', lote };
         await DB.gravar(`propostas/${pid}`, { ...p, em: DB.agora() });
         if (modoPreco === 'publicar') await aplicarProposta(pid, p);
