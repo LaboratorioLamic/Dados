@@ -319,6 +319,13 @@ function painelTutoriais() {
       <button class="tut-x" onclick="fecharTutoriais()" title="Fechar"><i class="fa-solid fa-xmark"></i></button></div>
     <div class="tut-prog-g" title="${nFeitos} de ${ts.length} concluídos"><span style="width:${ts.length ? nFeitos / ts.length * 100 : 0}%"></span></div>
     <div class="tut-aviso"><i class="fa-solid fa-flask"></i><span>Os treinamentos rodam em <b>modo simulação</b>: você usa o sistema de verdade, mas nada é gravado.</span></div>
+    ${SIM.ativo
+      ? `<div class="tut-pratica on"><span class="tut-pratica-ic"><i class="fa-solid fa-flask"></i></span>
+          <span class="tut-pratica-t"><b>Simulação ligada</b><span>Pratique à vontade: nada está sendo gravado.</span></span>
+          <button class="tut-pratica-b sair" onclick="fecharTutoriais();confirmarFimSimulacao()"><i class="fa-solid fa-power-off"></i>Encerrar</button></div>`
+      : `<button class="tut-pratica" onclick="praticarSimulacao()"><span class="tut-pratica-ic"><i class="fa-solid fa-flask"></i></span>
+          <span class="tut-pratica-t"><b>Praticar livremente</b><span>Crie, edite e teste o que quiser sem roteiro. Nada é gravado.</span></span>
+          <span class="tut-pratica-b"><i class="fa-solid fa-play"></i>Começar</span></button>`}
     <div class="tut-busca"><div class="tut-search"><i class="fa-solid fa-magnifying-glass"></i>
       <input id="tut-q" placeholder="Buscar tutorial…" value="${escTut(_tutBusca)}" oninput="_tutBusca=this.value;document.getElementById('tut-l').innerHTML=listaTutoriais()"></div></div>
     <div class="tut-l" id="tut-l">${listaTutoriais()}</div>`;
@@ -340,6 +347,23 @@ function listaTutoriais() {
             ${feitos[t.id] ? '<span class="ok"><i class="fa-solid fa-circle-check"></i>concluído</span>' : ''}</span></span>
         <span class="tut-play" title="Iniciar treinamento"><i class="fa-solid ${feitos[t.id] ? 'fa-rotate-right' : 'fa-play'}"></i></span></button>`).join('')}</div>`;
   }).join('');
+}
+
+// Modo simulação sem tutorial: o usuário pratica por conta própria até encerrar pela faixa do topo
+async function praticarSimulacao() {
+  fecharTutoriais();
+  if (SIM.ativo) return;
+  const ok = await confirmarTut({
+    titulo: 'Praticar no modo simulação?', icone: 'fa-flask', tom: 'play', botao: 'Começar a praticar', cancelar: 'Agora não',
+    texto: `<span class="modal-li">
+        <span><i class="fa-solid fa-flask"></i><span>Você usa o sistema de verdade, mas <b>nada é gravado</b> no banco de dados</span></span>
+        <span><i class="fa-solid fa-pen-to-square"></i><span>Crie, edite e exclua o que quiser para treinar, sem passo a passo</span></span>
+        <span><i class="fa-solid fa-rotate-left"></i><span>Ao encerrar, tudo o que foi feito é descartado</span></span></span>
+      <small>Para sair, use <b>Encerrar treinamento</b> na faixa do topo da tela.</small>`
+  });
+  if (!ok) return;
+  iniciarSimulacao();
+  avisoTut('Modo simulação ligado. Pratique à vontade.', 'success');
 }
 
 // ── Passo a passo ─────────────────────────────────────────────

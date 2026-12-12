@@ -248,3 +248,20 @@ html.tut-ativo #formDrawerBackdrop { opacity: 0; }
 .tut-intro-acoes button { height: 36px; padding: 0 14px; border-radius: 9px; font-family: inherit; font-weight: 600; font-size: 13px; cursor: pointer; border: 1.5px solid var(--tut-bd); background: var(--tut-card); color: var(--tut-t2); }
 .tut-intro-acoes .tut-intro-ir { background: var(--tut-ac); border-color: var(--tut-ac); color: #fff; display: inline-flex; align-items: center; gap: 7px; }
 .tut-intro-acoes button:hover { filter: brightness(1.06); }
+
+/* ── Praticar livremente (modo simulação sem tutorial) ── */
+.tut-pratica { display: flex; align-items: center; gap: 12px; width: calc(100% - 24px); margin: 10px 12px 0; padding: 12px 12px 12px 12px; border-radius: 12px; text-align: left; font-family: inherit; cursor: pointer;
+  border: 1.5px solid transparent; background: linear-gradient(135deg, #16a34a, #0d9488); color: #fff; box-shadow: 0 6px 18px rgba(22, 163, 74, .28); transition: transform .15s, box-shadow .15s; position: relative; overflow: hidden; }
+button.tut-pratica:hover { transform: translateY(-1px); box-shadow: 0 10px 24px rgba(22, 163, 74, .36); }
+button.tut-pratica::after { content: ""; position: absolute; top: 0; left: -60%; width: 40%; height: 100%; background: linear-gradient(100deg, transparent, rgba(255, 255, 255, .25), transparent); animation: tut-brilho 3.5s ease-in-out infinite; }
+@keyframes tut-brilho { 0%, 60% { left: -60%; } 100% { left: 130%; } }
+.tut-pratica-ic { width: 36px; height: 36px; border-radius: 10px; background: rgba(255, 255, 255, .2); display: flex; align-items: center; justify-content: center; font-size: 16px; flex-shrink: 0; }
+.tut-pratica-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.tut-pratica-t b { font-size: 13.5px; font-weight: 700; }
+.tut-pratica-t span { font-size: 11.5px; line-height: 1.35; opacity: .92; }
+.tut-pratica-b { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 9px; background: #fff; color: #15803d; font-size: 12.5px; font-weight: 700; flex-shrink: 0; border: 0; font-family: inherit; cursor: pointer; }
+.tut-pratica.on { cursor: default; background: var(--tut-ok-bg); color: var(--tut-t1); border-color: rgba(22, 163, 74, .35); box-shadow: none; }
+.tut-pratica.on .tut-pratica-ic { background: var(--tut-ok); color: #fff; }
+.tut-pratica.on .tut-pratica-t span { color: var(--tut-t2); }
+.tut-pratica-b.sair { background: var(--tut-card); color: #dc2626; border: 1.5px solid var(--tut-bd); }
+@media (max-width: 480px) { .tut-pratica-t span { display: none; } }
