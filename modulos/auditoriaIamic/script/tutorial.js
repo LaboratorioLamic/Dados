@@ -210,6 +210,72 @@ function atualizarTutorialBtn() {
       <button class="tut-btn" data-tut="tb-tutorial" onclick="event.stopPropagation();alternarTutoriais()" title="Central de treinamento" aria-haspopup="true" aria-expanded="${_tutAberto}">
         <i class="fa-solid fa-graduation-cap"></i><span>Tutorial</span>${novos && novos === ts.length ? '<b class="tut-novo"></b>' : ''}</button>
       <div class="tut-pan" id="tut-pan" onclick="event.stopPropagation()">${_tutAberto ? painelTutoriais() : ''}</div></div>`;
+  if (!Object.keys(feitos).length) setTimeout(mostrarIntroTut, 900);
+}
+
+// Aviso de boas-vindas: a cada entrada no módulo, enquanto o usuário não concluiu nenhum tutorial,
+// escurece a tela e destaca o botão. Uma vez a cada carregamento do módulo.
+let _tutIntroMostrado = '';   // uma vez por carregamento da página (por usuário)
+// O portal guarda o módulo escondido e o mostra de novo sem recarregar: o iframe escondido fica com
+// largura 0; quando volta a ter largura é uma nova entrada no módulo e o aviso pode aparecer outra vez.
+let _tutLargAnt = innerWidth;
+addEventListener('resize', () => {
+  if (!_tutLargAnt && innerWidth) { _tutIntroMostrado = ''; setTimeout(mostrarIntroTut, 600); }
+  if (!innerWidth) document.getElementById('tut-intro')?.querySelector('.tut-intro-sair')?.click();
+  _tutLargAnt = innerWidth;
+});
+function mostrarIntroTut() {
+  const btn = document.querySelector('#tb-tutorial .tut-btn');
+  const chave = 'tutIntroVisto:' + _tutFeitoChave();
+  const html = document.documentElement;
+  if (!btn || document.getElementById('tut-intro') || Object.keys(tutFeitos()).length) return;
+  if (html.classList.contains('tut-ativo') || html.classList.contains('sim-on')) return;
+  if (_tutIntroMostrado === chave) return;
+  _tutIntroMostrado = chave;
+  const r = btn.getBoundingClientRect();
+  if (!r.width) return;
+  const box = document.createElement('div');
+  box.id = 'tut-intro';
+  box.innerHTML = `<div class="tut-intro-foco"></div>
+    <div class="tut-intro-card" role="dialog" aria-label="Central de treinamento">
+      <div class="tut-intro-ic"><i class="fa-solid fa-graduation-cap"></i></div>
+      <h3>Conheça a Central de treinamento</h3>
+      <p>Este botão abre tutoriais passo a passo que mostram, na própria tela, como usar cada parte da Gestão Operacional.
+        Você só vê os tutoriais das áreas que tem permissão para acessar.</p>
+      <p class="tut-intro-sim"><i class="fa-solid fa-flask"></i><span>Durante o tutorial você pode criar e preencher o que quiser:
+        é um treinamento, <b>nada é salvo</b> e tudo volta ao normal quando ele termina.</span></p>
+      <div class="tut-intro-acoes">
+        <button type="button" class="tut-intro-sair">Agora não</button>
+        <button type="button" class="tut-intro-ir"><i class="fa-solid fa-play"></i> Ver tutoriais</button>
+      </div>
+    </div>`;
+  const foco = box.querySelector('.tut-intro-foco'), card = box.querySelector('.tut-intro-card');
+  // O cabeçalho ainda se rearranja depois de montado (botões que chegam depois, resize):
+  // o destaque e o cartão seguem o botão a cada quadro enquanto o aviso está aberto.
+  let ult = '', raf = 0;
+  const posicionar = () => {
+    const b = document.querySelector('#tb-tutorial .tut-btn');
+    if (!b || !document.body.contains(box)) return;
+    const q = b.getBoundingClientRect(), cardW = Math.min(360, innerWidth - 24);
+    const sig = [q.left, q.top, q.width, q.height, innerWidth].join();
+    if (sig !== ult) {
+      ult = sig;
+      Object.assign(foco.style, { left: q.left - 6 + 'px', top: q.top - 6 + 'px', width: q.width + 12 + 'px', height: q.height + 12 + 'px' });
+      Object.assign(card.style, { width: cardW + 'px', top: q.bottom + 18 + 'px',
+        left: Math.max(12, Math.min(q.left + q.width / 2 - cardW / 2, innerWidth - cardW - 12)) + 'px' });
+    }
+    raf = requestAnimationFrame(posicionar);
+  };
+  const fechar = () => { cancelAnimationFrame(raf); box.remove(); document.removeEventListener('keydown', esc); };
+  const esc = e => { if (e.key === 'Escape') fechar(); };
+  box.querySelector('.tut-intro-sair').onclick = fechar;
+  box.querySelector('.tut-intro-ir').onclick = () => { fechar(); if (!_tutAberto) alternarTutoriais(); };
+  box.querySelector('.tut-intro-foco').onclick = box.querySelector('.tut-intro-ir').onclick;
+  box.addEventListener('click', e => { if (e.target === box) fechar(); });
+  document.addEventListener('keydown', esc);
+  document.body.appendChild(box);
+  posicionar();
+  setTimeout(() => box.querySelector('.tut-intro-ir')?.focus(), 50);
 }
 
 // Redesenha só quando muda o usuário ou as permissões (o listener pode trocar o cadastro)

@@ -295,6 +295,14 @@ function _abrirDoHash() {
     _hashAberto = '';
 }
 window.addEventListener('hashchange', _abrirDoHash);
+// Portal reaproveita o módulo já aberto e só troca o hash (link Operacional › Reuniões): troca a aba
+window.addEventListener('hashchange', () => {
+    const aba = decodeURIComponent((location.hash || '').replace('#', '')).split('/')[0];
+    const btn = aba && document.getElementById('tab' + aba.charAt(0).toUpperCase() + aba.slice(1));
+    if (!btn || btn.disabled || btn.style.display === 'none' || typeof switchTab !== 'function') return;
+    if (typeof currentTab !== 'undefined' && currentTab === aba) return;
+    try { switchTab(aba); } catch (_) {}
+});
 
 // Avisos de reunião (/reunioesAvisos/{userId}/{id}): tipo 'edit' | 'add'
 let _avListener = null, _avisos = {}, _avToasted = new Set();

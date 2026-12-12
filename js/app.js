@@ -928,7 +928,12 @@
     if (!g && hash) for (const x of guardados.values()) if (String(x.el.dataset.url || '').split('#')[0] === base) { g = x; break; }
     if (g) {
       g.el.hidden = false; g.el.id = 'viewer'; g.usado = Date.now();
-      if (hash) try { $('iframe', g.el).contentWindow.location.hash = hash; } catch {}
+      if (hash) try {
+        // mesmo hash já na página (usuário trocou de aba dentro do sistema): limpa antes para o hashchange disparar
+        const w = $('iframe', g.el).contentWindow;
+        if (w.location.hash === hash) w.location.hash = '';
+        w.location.hash = hash;
+      } catch {}
       return;
     }
     const v = document.createElement('div');
