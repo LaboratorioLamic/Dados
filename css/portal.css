@@ -58,6 +58,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .btn:active { transform: scale(.98); }
 .btn:disabled { opacity: .6; cursor: default; }
 .btn.full { width: 100%; }
+.btn.carregando { position: relative; color: transparent !important; pointer-events: none; cursor: wait; }
+.btn.carregando::after { content: ''; position: absolute; inset: 0; margin: auto; width: 20px; height: 20px; border: 3px solid rgba(255,255,255,.4); border-top-color: #fff; border-radius: 50%; animation: gira .7s linear infinite; }
 .btn.turq { background: var(--turq); }
 .btn.turq:hover { background: #2392A6; }
 .btn.ghost { background: transparent; color: var(--azul); border: 1px solid var(--borda); }

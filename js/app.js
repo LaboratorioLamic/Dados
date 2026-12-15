@@ -342,17 +342,21 @@
       if (!LOGIN_RE.test(f.login || '')) return msg(ERROS.LOGIN_INVALIDO);
       if (modo !== 'login' && !reset && !cpfValido(f.cpf)) return msg(ERROS.CPF_INVALIDO);
       if (modo !== 'login' && !senhaForte(f.senha)) return msg(ERROS.SENHA_FRACA);
-      btn.disabled = true;
+      if (btn.disabled) return;
+      const ocupado = (sim) => { btn.disabled = sim; btn.classList.toggle('carregando', sim); btn.setAttribute('aria-busy', sim); };
+      ocupado(true);
+      area.innerHTML = '';
       try {
         if (modo === 'login') {
           const info = await ler(`logins/${f.login}`);
           if (info?.reset) throw falha('LOGIN_REDEFINIDO');
           if (!info?.uid) throw falha('LOGIN_INCORRETO');
           await S.auth.signInWithEmailAndPassword(emailDe(f.login, info.v), f.senha);
-          return;   // onAuthStateChanged chama entrar()
+          return;   // onAuthStateChanged chama entrar(); botão segue carregando até trocar a tela
         }
         await cadastrar(f, modo === 'boot');
-      } catch (err) { msg(traduz(err)); } finally { btn.disabled = false; }
+        ocupado(false);
+      } catch (err) { msg(traduz(err)); ocupado(false); }
     };
   }
 
