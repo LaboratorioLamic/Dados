@@ -804,21 +804,40 @@
       try { await navigator.clipboard.writeText(t); toast(`${SECOES[k].nome} copiado`); } catch (e) { toast('Não foi possível copiar'); }
     }
 
+    // Leitura viva: o 1º valor do listener É a leitura (antes: get() e depois on() no mesmo nó,
+    // baixando exames+catálogo+tabelas ~3,5 MB duas vezes por abertura). Os próximos valores
+    // chegam como deltas e disparam a recarga em tempo real. Erro na 1ª resposta = falha de leitura.
+    const _vivo = {};
+    function lerVivo(caminho) {
+      if (!_vivo[caminho]) {
+        const x = _vivo[caminho] = { v: undefined };
+        x.p = new Promise((ok, erro) => {
+          let primeira = true;
+          _r(caminho).on('value', s => {
+            x.v = s.val();
+            if (primeira) { primeira = false; ok(); } else recarregarTempoReal();
+          }, e => { delete _vivo[caminho]; if (primeira) { primeira = false; erro(e); } });
+        });
+      }
+      return _vivo[caminho].p.then(() => _vivo[caminho] ? _vivo[caminho].v : null);
+    }
+
     async function carregarDados(id) {
       const a = ACESSOS[id];
       if (!a) throw erroL2L('Acesso não encontrado. Fale com o Laboratório LAMIC.');
-      const pExames = DB.ler('exames'), pCatalogo = DB.ler('catalogo');
+      const pExames = lerVivo('exames'), pCatalogo = lerVivo('catalogo');
       pExames.catch(() => {}); pCatalogo.catch(() => {});
       // 'lamic' não tem cadastro de laboratório; acesso interno usa a tabela base escolhida no Comercial
       let lab = null, tabelaId = a.tabelaId || null;
       if (id !== 'lamic') {
-        lab = await DB.ler(`laboratorios/${id}`);
+        lab = await lerVivo(`laboratorios/${id}`);
         if (!lab || lab.ativo === false) throw erroL2L('Laboratório inativo. Fale com o Laboratório LAMIC.');
         tabelaId = (a.interno && a.tabelaId) || lab.tabelaId || null;
       }
-      let tabela = tabelaId ? await DB.ler(`tabelas/${tabelaId}`) : null;
+      const tabelas = (await lerVivo('tabelas')) || {};   // ~116 KB, ouvido inteiro (antes: uma tabela + o nó todo de novo no tempo real)
+      let tabela = tabelaId ? tabelas[tabelaId] || null : null;
       if (!tabela) {      // sem tabela definida: a tabela ativa de laboratórios apoiados
-        const todas = Object.values(await DB.ler('tabelas') || {}).filter(t => t.tipo === 'lab');
+        const todas = Object.values(tabelas).filter(t => t && t.tipo === 'lab');
         tabela = todas.sort((x, y) => (y.ativa !== false) - (x.ativa !== false) || (x.ordem ?? 99) - (y.ordem ?? 99))[0] || null;
       }
       const [exames, catalogo] = await Promise.all([pExames, pCatalogo]);
@@ -862,14 +881,8 @@
     // Tempo real: qualquer mudança no Comercial (exames, catálogo, tabelas, laboratórios) recarrega a lista.
     // A primeira resposta de cada nó é o estado já carregado: ignorada.
     let _ouvindo = false, _recarga = null;
-    function ouvirComercial() {
-      if (_ouvindo) return;
-      _ouvindo = true;
-      ['exames', 'catalogo', 'tabelas', ...(acesso.id !== 'lamic' ? [`laboratorios/${acesso.id}`] : [])].forEach(n => {
-        let primeira = true;
-        DB.ouvir(n, () => { if (primeira) { primeira = false; return; } recarregarTempoReal(); });
-      });
-    }
+    // Os listeners já nascem em carregarDados (lerVivo); mudanças chamam recarregarTempoReal.
+    function ouvirComercial() { _ouvindo = true; }
     function recarregarTempoReal() {
       clearTimeout(_recarga);
       _recarga = setTimeout(async () => {

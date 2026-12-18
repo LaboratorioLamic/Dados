@@ -4,7 +4,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const loadingEl = document.getElementById('loading-overlay');
     sessaoDados().catch(e => { e.etapa = 'leitura do Dados LAMIC (uids/usuarios/grupos)'; throw e; })
         .then(ok => ok ? initFromFirebase().then(() => true).catch(e => { e.etapa = 'leitura do nó /vacinas'; throw e; }) : false).then(ok => {
-        if (!ok || !vincularUsuarioAtual()) return;
+        if (!ok || !vincularUsuarioAtual()) { if (typeof _fbSoltarInit === 'function') _fbSoltarInit(); return; }
         setupRealtimeSync();
         document.getElementById('dash-ano-base').value = new Date().getFullYear();
         if (typeof initDashPeriodoFilters === 'function') initDashPeriodoFilters();

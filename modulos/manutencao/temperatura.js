@@ -1135,16 +1135,23 @@ function tempEqfAbrir(k, btn) {
 }
 function tempEqfLimpar() { Object.assign(_tEqf, { un: '', tipo: '', cat: '' }); tempRenderConfig(true); }
 // ids de equipamentos com alguma leitura (qualquer mês); null = ainda carregando → lixeira oculta
-let _tSemDados = null, _tSemDadosVez = 0;
+// Só decide se o ícone da lixeira aparece (a exclusão confere tudo de novo no banco, tempExcluirEquip).
+// Antes relia TODAS as leituras (~2,9 MB) a cada evento com o painel aberto; agora reaproveita
+// por 10 min enquanto o conjunto de unidades não muda.
+let _tSemDados = null, _tSemDadosVez = 0, _tSemDadosChave = '', _tSemDadosEm = 0, _tSemDadosLendo = '';
 async function _tCarregarComDados() {
-  const vez = ++_tSemDadosVez, s = new Set();
   const uns = [...new Set(Object.values(tempState.equipamentos).map(e => e.unidadeId).filter(Boolean))];
+  const chave = uns.slice().sort().join(',');
+  if (_tSemDados && chave === _tSemDadosChave && Date.now() - _tSemDadosEm < 10 * 60 * 1000) return;
+  if (_tSemDadosLendo === chave) return;   // mesma leitura já em andamento
+  _tSemDadosLendo = chave;
+  const vez = ++_tSemDadosVez, s = new Set();
   try {
     await Promise.all(uns.map(async u => { const m = (await dbLerT(`${TEMP_RAIZ}/leituras/${u}`)) || {};
       Object.values(m).forEach(x => Object.values(x || {}).forEach(l => l?.equipId && s.add(l.equipId))); }));
-  } catch (err) { if (vez === _tSemDadosVez) _tSemDados = null; return; }   // sem certeza → lixeira oculta
+  } catch (err) { if (vez === _tSemDadosVez) { _tSemDados = null; _tSemDadosLendo = ''; } return; }   // sem certeza → lixeira oculta
   if (vez !== _tSemDadosVez) return;
-  _tSemDados = s;
+  _tSemDados = s; _tSemDadosChave = chave; _tSemDadosEm = Date.now(); _tSemDadosLendo = '';
   if (document.getElementById('cpanel-temperatura')?.classList.contains('active')) tempRenderConfig(true);
 }
 function tempRenderConfig(interno) {

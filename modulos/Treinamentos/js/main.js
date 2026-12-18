@@ -797,28 +797,64 @@
         // userId — casa pelo nome, mesmo critério do Perfil do aluno,
         // ver rowsForSession em js/student-profile.js).
         // Devolve Map "subjectId_themeId" -> maior nota aprovada.
+        // Lê só o que é do aluno (antes baixava o histórico de TODOS, ~4 MB, a cada abertura):
+        // results/byUser/{uid}/{slug}, results/estagiosLivre/{slug} e results/imported/{slug}.
+        // O importado (~1,5 MB, planilha antiga) fica no navegador, só com as linhas do aluno,
+        // e é revalidado pela lista de chaves (REST shallow, poucos KB): se o admin excluir
+        // linhas (reset de curso) ou importar novas, a lista muda e o cache é refeito.
+        const _hashTxt = (t) => { let h = 5381; for (let i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0; return String(h) + ':' + t.length; };
+        async function importadosDoAluno(U, slug, nameKey) {
+            const ck = `uniHist:imp:${slug}`;
+            let chaves = null;
+            try {
+                const r = await fetch(`${PROGRESS_REST_BASE}/${U.dbRoot}/results/imported/${slug}.json?shallow=true${restAuthQuery('&')}`);
+                if (r.ok) chaves = _hashTxt(Object.keys((await r.json()) || {}).sort().join(','));
+            } catch (_) { chaves = null; }
+            let c = null;
+            try { c = JSON.parse(localStorage.getItem(ck)); } catch (_) { c = null; }
+            if (chaves && c && c.chaves === chaves && c.nome === nameKey && Array.isArray(c.linhas)) return c.linhas;
+            const snap = await U.get(U.ref(U.db, `/${U.dbRoot}/results/imported/${slug}`));
+            const linhas = [];
+            Object.values(snap.exists() ? (snap.val() || {}) : {}).forEach(r => {
+                if (r && r.approved && r.subjectId && r.themeId && U.normalizeName(r.name || '') === nameKey)
+                    linhas.push({ subjectId: r.subjectId, themeId: r.themeId, approved: r.approved, score: r.score });
+            });
+            if (chaves) try { localStorage.setItem(ck, JSON.stringify({ chaves, nome: nameKey, linhas })); } catch (_) {}
+            return linhas;
+        }
         function fetchApprovedHistory(session) {
             const U = window.UniAdmin;
-            if (!U.getHistoryRows) return Promise.resolve(new Map());
+            const slug = currentCategorySlug;
             const nameKey = U.normalizeName(session.fullName || '');
-            return U.getHistoryRows().then(rows => {
-                const byCourse = new Map();
-                (rows || []).forEach(r => {
-                    if (r.slug !== currentCategorySlug) return;
-                    if (!r.subjectId || !r.themeId) return;
-                    // Linha do próprio aluno: pela conta, ou — no histórico
-                    // avulso/importado, que não tem conta — pelo nome.
-                    const isMine = r.userId === session.userId
-                        || (r.userId == null && U.normalizeName(r.fullName || '') === nameKey);
-                    if (!isMine || !r.approved) return;
-                    const score = Number(r.score);
-                    if (!Number.isFinite(score)) return;
-                    const key = `${r.subjectId}_${r.themeId}`;
-                    const best = byCourse.get(key);
-                    if (best === undefined || score > best) byCourse.set(key, score);
-                });
-                return byCourse;
-            }).catch(error => {
+            const byCourse = new Map();
+            const somar = (subjectId, themeId, approved, scoreRaw) => {
+                if (!subjectId || !themeId || !approved) return;
+                const score = Number(scoreRaw);
+                if (!Number.isFinite(score)) return;
+                const key = `${subjectId}_${themeId}`;
+                const best = byCourse.get(key);
+                if (best === undefined || score > best) byCourse.set(key, score);
+            };
+            const proprios = U.get(U.ref(U.db, `/${U.dbRoot}/results/byUser/${session.userId}/${slug}`)).then(snap => {
+                const v = snap.exists() ? (snap.val() || {}) : {};
+                Object.keys(v).forEach(sid => Object.keys(v[sid] || {}).forEach(tid => {
+                    const r = v[sid][tid] || {};
+                    somar(sid, tid, r.approved, r.score);
+                }));
+            });
+            // avulsos (sem conta): casam pelo nome, como antes
+            const avulsos = nameKey ? U.get(U.ref(U.db, `/${U.dbRoot}/results/estagiosLivre/${slug}`)).then(snap => {
+                const v = snap.exists() ? (snap.val() || {}) : {};
+                Object.keys(v).forEach(sid => Object.keys(v[sid] || {}).forEach(tid => {
+                    Object.values(v[sid][tid] || {}).forEach(r => {
+                        if (r && U.normalizeName(r.name || '') === nameKey) somar(sid, tid, r.approved, r.score);
+                    });
+                }));
+            }) : Promise.resolve();
+            const importados = nameKey
+                ? importadosDoAluno(U, slug, nameKey).then(ls => ls.forEach(r => somar(r.subjectId, r.themeId, r.approved, r.score)))
+                : Promise.resolve();
+            return Promise.all([proprios, avulsos, importados]).then(() => byCourse).catch(error => {
                 console.error('Erro ao carregar histórico aprovado:', error);
                 return new Map();
             });

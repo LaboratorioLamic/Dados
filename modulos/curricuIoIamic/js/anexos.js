@@ -574,9 +574,15 @@ async function migrarImagensAntigasRH(maximo = 15) {
     }
     return { movidas, restantes: antigos.length - movidas };
 }
+// Sem pendências na última vez: só confere de novo após 7 dias (cada conferência baixa rh_imagens inteiro, ~200 KB).
+const _RH_MIG_OK = 'rh_imagens_migradas_em';
 fbAuth.onAuthStateChanged(u => {
     if (!u) return;
+    try { if (Date.now() - Number(localStorage.getItem(_RH_MIG_OK) || 0) < 7 * 864e5) return; } catch (_) {}
     setTimeout(() => migrarImagensAntigasRH()
-        .then(r => { if (r.movidas) console.info(`[rh_imagens] ${r.movidas} imagens movidas para o Drive, faltam ${r.restantes}.`); })
+        .then(r => {
+            if (r.movidas) console.info(`[rh_imagens] ${r.movidas} imagens movidas para o Drive, faltam ${r.restantes}.`);
+            if (r.restantes === 0) try { localStorage.setItem(_RH_MIG_OK, String(Date.now())); } catch (_) {}
+        })
         .catch(() => { /* sem acesso ao RH ou Apps Script antigo: tenta na próxima sessão */ }), 30000);
 });

@@ -245,23 +245,6 @@
         } catch (e) { alert('Falha ao restaurar: ' + (e.code || e.message)); }
     }
 
-    // Migração direta do banco antigo (dados-lamic, leitura pública): traz TUDO, inclusive
-    // usuários (/passwords), grupos e vínculos. Baixa uma cópia do banco antigo antes.
-    const BANCO_ANTIGO = 'https://dados-lamic-default-rtdb.firebaseio.com/.json';
-    window.migrarBancoAntigo = async function () {
-        if (!ehAdmin()) return alert('Só administradores migram o banco.');
-        if (!confirm('Copiar TUDO do banco antigo da Auditoria (dados-lamic) para o Dados LAMIC?\nOs dados atuais da Auditoria aqui serão substituídos. Antes, serão baixadas uma cópia do banco antigo e uma do atual.')) return;
-        let dados;
-        try {
-            const r = await fetch(BANCO_ANTIGO);
-            if (!r.ok) throw new Error('HTTP ' + r.status);
-            dados = await r.json();
-        } catch (e) { return alert('Não foi possível ler o banco antigo: ' + e.message); }
-        if (!dados || !dados.passwords || !dados.audits) return alert('O banco antigo não tem os dados esperados (usuários e cards).');
-        baixarJson({ _tipo: 'auditoria-completo', _versao: 1, _origem: 'dados-lamic', _exportadoEm: new Date().toISOString(), dados }, `auditoria_banco_antigo_${carimbo()}.json`);
-        await aplicarCompleto(dados);
-    };
-
     function botoesBackup() {
         const exp = document.querySelector('[onclick="exportLocalData()"]');
         if (!exp || document.getElementById('bkCompleto')) return;
@@ -273,7 +256,6 @@
             '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">' +
             '<button type="button" class="btn-large" style="background:#162036;color:#fff;border:none" onclick="baixarBackupCompleto()">Baixar backup completo</button>' +
             '<button type="button" class="btn-large" onclick="document.getElementById(\'bkCompletoArq\').click()">Restaurar backup completo…</button>' +
-            '<button type="button" class="btn-large" style="background:#2AA7BE;color:#fff;border:none" onclick="migrarBancoAntigo()">Migrar do banco antigo</button>' +
             '<input type="file" id="bkCompletoArq" accept=".json,application/json" style="display:none" onchange="restaurarBackupCompleto(this)"></div>';
         exp.parentElement.insertAdjacentElement('afterend', box);
     }

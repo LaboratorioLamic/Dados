@@ -133,8 +133,18 @@ function loadAuditLogsFromFirebase() {
     }).catch(console.error);
 }
 
-function setupAuditLogRealtimeListener() {
-    database.ref('auditLog').on('value', (snapshot) => {
+// Rastreabilidade: o painel só usa o mês atual e as 5 últimas entradas da agenda, então o
+// listener cobre desde o 1º dia do mês anterior (chave = Date.now(), ordem de chave = ordem
+// de tempo, sem índice). O histórico completo (~360 KB) só é ouvido quando o modal de
+// histórico abre. Gravações são por entrada (set por id) e não dependem desta leitura.
+let _auditRef = null, _auditCompleto = false;
+function _garantirAuditCompleto() { if (!_auditCompleto) setupAuditLogRealtimeListener(true); }
+function setupAuditLogRealtimeListener(completo) {
+    if (_auditRef) _auditRef.off('value');
+    const ini = new Date(); ini.setHours(0, 0, 0, 0); ini.setDate(1); ini.setMonth(ini.getMonth() - 1);
+    _auditCompleto = !!completo;
+    _auditRef = completo ? database.ref('auditLog') : database.ref('auditLog').orderByKey().startAt(String(ini.getTime()));
+    _auditRef.on('value', (snapshot) => {
         const data = snapshot.val();
         auditLog = data ? Object.values(data).sort((a, b) => b.timestamp.localeCompare(a.timestamp)) : [];
         renderTraceability();
@@ -143,6 +153,7 @@ function setupAuditLogRealtimeListener() {
 }
 
 function _openHistoryCommon() {
+    _garantirAuditCompleto();
     historyPage = 1;
     _pickerSelectedMonth = '';
     document.getElementById('history-month-filter').value = '';

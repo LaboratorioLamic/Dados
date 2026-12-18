@@ -47,8 +47,9 @@
         if (!sub || !String(sub.name || '').trim() || sub.active === false) return;
         Object.entries(sub.themes || {}).forEach(([tid, t]) => {
           if (!t || !String(t.name || '').trim() || t.active === false) return;
-          const total = (t.modules || []).length;
-          const nQuiz = (Array.isArray(qd[`${sid}_${tid}`]) ? qd[`${sid}_${tid}`] : Object.values(qd[`${sid}_${tid}`] || {})).length;
+          const total = typeof t.nMod === 'number' ? t.nMod : (t.modules || []).length;
+          const q = qd[`${sid}_${tid}`];
+          const nQuiz = typeof q === 'number' ? q : (Array.isArray(q) ? q : Object.values(q || {})).length;
           if (!total && !nQuiz) return;
           const p = dados.progress?.[slug]?.[sid]?.[tid] || {};
           const r = dados.results?.[slug]?.[sid]?.[tid] || {};
@@ -92,13 +93,56 @@
       const h = r.on('value', (sn) => { fn(sn.val()); pronto(); emitir(); }, () => { fn(null); pronto(); emitir(); });
       offs.push(() => r.off('value', h));
     };
+    // Catálogo (cursos/questões) e histórico importado são grandes (~2,5 MB) e mudam pouco:
+    // lidos uma vez, guardados compactos no navegador e relidos só quando vencem.
+    // Antes eram ouvidos ao vivo a cada abertura do portal, o que estourava a cota do Firebase.
+    const cache = (chave, ttl, path, compactar, fn) => {
+      faltam++;
+      const k = 'uniPend:' + chave;
+      let v = null;
+      try { const c = JSON.parse(localStorage.getItem(k)); if (c && Date.now() - c.ts < ttl) v = c.v; } catch {}
+      const fim = (x) => { fn(x); faltam--; emitir(); };
+      // assíncrono mesmo com cache: as demais leituras precisam se registrar antes (senão emite lista parcial)
+      if (v) return queueMicrotask(() => { if (vivo) fim(v); });
+      db.ref(path).once('value').then((sn) => {
+        const x = compactar(sn.val());
+        try { localStorage.setItem(k, JSON.stringify({ ts: Date.now(), v: x })); } catch {}
+        if (vivo) fim(x);
+      }, () => { if (vivo) fim({}); });
+    };
+    const compTraining = (td) => {
+      const o = {};
+      Object.entries(td || {}).forEach(([sid, sub]) => {
+        if (!sub) return;
+        const themes = {};
+        Object.entries(sub.themes || {}).forEach(([tid, t]) => {
+          if (t) themes[tid] = { name: t.name, active: t.active, roles: t.roles, deadline: t.deadline, nMod: (t.modules || []).length };
+        });
+        o[sid] = { name: sub.name, active: sub.active, themes };
+      });
+      return o;
+    };
+    const compQuiz = (qd) => {
+      const o = {};
+      Object.entries(qd || {}).forEach(([k, q]) => { o[k] = (Array.isArray(q) ? q : Object.values(q || {})).length; });
+      return o;
+    };
+    const nomeKey = norm(sess.fullName);
+    const compImported = (imp) => {
+      const o = {};
+      Object.entries(imp || {}).forEach(([k, r]) => {
+        if (r && r.approved && r.subjectId && r.themeId && nomeKey && norm(r.name) === nomeKey)
+          o[k] = { name: r.name, approved: true, subjectId: r.subjectId, themeId: r.themeId };
+      });
+      return o;
+    };
     (async () => {
       const uid = sess.userId || (sess.login ? await db.ref(`${ROOT}/porLogin/${sess.login}`).once('value').then((s) => s.val()).catch(() => null) : null);
       if (!vivo) return;
       CATS.forEach(({ slug }) => {
-        ouvir(`${ROOT}/${slug}/trainingData`, (v) => { dados.training[slug] = v || {}; });
-        ouvir(`${ROOT}/${slug}/quizData`, (v) => { dados.quiz[slug] = v || {}; });
-        ouvir(`${ROOT}/results/imported/${slug}`, (v) => { dados.imported[slug] = v || {}; });
+        cache(`td:${slug}`, 6 * 60 * 60 * 1000, `${ROOT}/${slug}/trainingData`, compTraining, (v) => { dados.training[slug] = v || {}; });
+        cache(`qd:${slug}`, 6 * 60 * 60 * 1000, `${ROOT}/${slug}/quizData`, compQuiz, (v) => { dados.quiz[slug] = v || {}; });
+        cache(`imp:${slug}:${sess.login || nomeKey}`, 7 * 24 * 60 * 60 * 1000, `${ROOT}/results/imported/${slug}`, compImported, (v) => { dados.imported[slug] = v || {}; });
       });
       if (uid) {
         ouvir(`${ROOT}/progress/byUser/${uid}`, (v) => { dados.progress = v || {}; });

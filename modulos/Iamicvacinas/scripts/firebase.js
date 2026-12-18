@@ -111,6 +111,7 @@ function setupRealtimeSync() {
         _fbReceber('appSettings', snap);
         if (_appReady) { renderGroupsList(); if (typeof updateSelfRegisterUI === 'function') updateSelfRegisterUI(); }
     });
+    _fbSoltarInit();   // coleções já ouvidas: solta o listener da leitura inicial
 }
 
 // fixos/{MM-DD} repete todo ano · datas/{AAAA-MM-DD} só naquele ano → lista ['AAAA-MM-DD', ...]
@@ -123,8 +124,17 @@ function montarFeriadosPortal(raw) {
     return [...out].sort();
 }
 
+// Leitura inicial com listener (não once): ele fica ativo até setupRealtimeSync()
+// ligar os listeners das coleções, que então saem do cache local em vez de
+// baixar /vacinas inteiro uma segunda vez.
+let _fbInitOff = null;
+function _fbSoltarInit() { if (_fbInitOff) { setTimeout(_fbInitOff, 5000); _fbInitOff = null; } }
 function initFromFirebase() {
-    return db.ref().once('value').then(snap => {
+    return new Promise((ok, erro) => {
+        const r = db.ref();
+        const h = r.on('value', s => ok(s), erro);
+        _fbInitOff = () => r.off('value', h);
+    }).then(snap => {
         Object.keys(_fbCols).forEach(col => _fbReceber(col, snap.child(col)));
         _fbReceberMotivos(snap.child('cancelReasons'));
         auditLog = _fbToArr(snap.child('auditLog').val()).sort((a, b) => new Date(b.ts) - new Date(a.ts));

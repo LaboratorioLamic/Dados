@@ -86,13 +86,13 @@
     css();
     raiz = document.createElement('div');
     raiz.id = 'chat-flutuante';
-    raiz.className = 'cf-espera';   // anel girando no balão enquanto o chat carrega em segundo plano
     raiz.innerHTML = `<div class="cf-win cf-oculta" role="dialog" aria-label="Bate-papo"></div>
       <button class="cf-fab" type="button" title="Bate-papo" aria-label="Abrir bate-papo"><i class="fas fa-comment-dots"></i><span class="cf-badge" hidden>0</span></button>`;
     document.body.appendChild(raiz);
     $('.cf-fab', raiz).onclick = () => (aberto ? minimizar() : abrir());
     if (ler().grande) $('.cf-win', raiz).classList.add('cf-grande');
-    if (ler().aberto) abrir();
+    // Não reabre sozinho ao carregar o portal: abrir carrega a Auditoria inteira (~3 MB).
+    // A pessoa reabre com um clique no balão.
   }
 
   function desmontar() {
@@ -136,6 +136,7 @@
     iframe.src = u.href;
     pronto = false;
     win.prepend(iframe);
+    raiz.classList.add('cf-espera');   // anel girando no balão enquanto o chat carrega
     carregando();
     clearTimeout(timer);
     vigiar(Date.now());
@@ -335,16 +336,25 @@
   }
   document.addEventListener('pointerdown', () => { destravarSom(); audio?.state === 'suspended' && audio.resume().catch(() => {}); }, { once: false, passive: true });
 
+  let buscandoId = false;
   async function ouvirContador() {
     const db = window.LamicPortal.db(), me = window.LamicPortal.me();
-    if (!db || !me || offMsgs) return;
-    try {
-      const snap = await db.ref('auditoria/passwords').once('value');
-      const lista = Object.values(snap.val() || {});
-      const eu = lista.find((u) => u && u.dadosLogin === me.login);
-      if (!eu) return;   // ainda não entrou na Auditoria: o vínculo nasce no primeiro acesso
-      meuId = String(eu.id || eu.user || '');
-    } catch { return; }   // sem permissão de leitura: só o botão
+    if (!db || !me || offMsgs || buscandoId) return;
+    // id do usuário na Auditoria guardado no navegador: evita baixar auditoria/passwords a cada abertura
+    const CID = 'lamic_chat_id:' + me.login;
+    meuId = localStorage.getItem(CID) || null;
+    if (!meuId) {
+      buscandoId = true;
+      try {
+        const snap = await db.ref('auditoria/passwords').once('value');
+        const lista = Object.values(snap.val() || {});
+        const eu = lista.find((u) => u && u.dadosLogin === me.login);
+        if (!eu) return;   // ainda não entrou na Auditoria: o vínculo nasce no primeiro acesso
+        meuId = String(eu.id || eu.user || '');
+        if (meuId) try { localStorage.setItem(CID, meuId); } catch {}
+      } catch { return; } finally { buscandoId = false; }   // sem permissão de leitura: só o botão
+      if (offMsgs || !raiz) return;
+    }
     const ref = db.ref('auditoria/messages');
     const cb = (s) => atualizarContador(s.val());
     ref.on('value', cb, () => {});
@@ -361,9 +371,8 @@
     link = l;
     montar();
     ouvirContador();
-    // Pré-carrega o chat em segundo plano (janela fechada), sem atrasar a abertura do portal
-    const l0 = link;
-    setTimeout(() => { if (raiz && link === l0 && !iframe) carregar(); }, 2500);
+    // Sem pré-carga: a Auditoria (que baixa todas as coleções) só abre quando a pessoa clica no balão.
+    // Pré-carregar em toda abertura do portal estourava a cota de download do Firebase.
   });
   window.addEventListener('lamic:saiu', desmontar);
 })();

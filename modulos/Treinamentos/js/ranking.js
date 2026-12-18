@@ -517,6 +517,24 @@ var UniAdmin = window.UniAdmin || {};
         return { entries, slug };
     }
 
+    // Ranking da tela de boas-vindas: o cálculo usa o histórico de TODOS (~4 MB). Guardado no
+    // navegador por 2 h para não baixar tudo a cada abertura do portal do aluno. O ranking
+    // aberto pelo botão (modal) continua sempre atualizado. Só leitura: nada é gravado no banco.
+    const RANK_TTL = 2 * 60 * 60 * 1000;
+    async function loadDataCache(slug) {
+        const ck = `uniRank:${slug}`;
+        try {
+            const c = JSON.parse(localStorage.getItem(ck));
+            if (c && Date.now() - c.ts < RANK_TTL && Array.isArray(c.entries)) return { entries: c.entries, slug };
+        } catch (_) {}
+        const data = await loadData(slug);
+        try {
+            const txt = JSON.stringify({ ts: Date.now(), entries: data.entries });
+            if (txt.length < 600000) localStorage.setItem(ck, txt);
+        } catch (_) {}
+        return data;
+    }
+
     /* ─── Render ─── */
 
     // Chip de pontualidade — usado na lista, no card "Sua posição" e no pódio.
@@ -1438,7 +1456,7 @@ var UniAdmin = window.UniAdmin || {};
         container.innerHTML = loadingHtml();
 
         try {
-            const { entries } = await loadData(slug);
+            const { entries } = options.mode === 'inline' ? await loadDataCache(slug) : await loadData(slug);
             const session = U.StudentAuth?.getSession?.() || null;
 
             // Trocar a função remonta o painel a partir dos MESMOS dados já

@@ -956,9 +956,19 @@
         }
 
         // Sem leitura confirmada o sistema não abre: salvar sobre dados incompletos apagaria o banco.
-        async function loadDataFromFirebase() {
-            const snapshot = await dbRootRef.get();
-            if (snapshot.exists()) _aplicarServidor(snapshot.val());
+        // A leitura é o 1º valor de um listener que continua ligado: setupRealtimeSync() ouve o mesmo
+        // nó e passa a ser servido do cache local (antes: get() + on() baixavam o nó duas vezes).
+        // Página recém-aberta não tem cache: o 1º valor vem do servidor (leitura confirmada).
+        function loadDataFromFirebase() {
+            return new Promise((ok, erro) => {
+                let primeira = true;
+                dbRootRef.on('value', snapshot => {
+                    if (!primeira) return;
+                    primeira = false;
+                    if (snapshot.exists()) _aplicarServidor(snapshot.val());
+                    ok();
+                }, error => { if (primeira) { primeira = false; erro(error); } });
+            });
         }
 
         function refreshAllUI() {

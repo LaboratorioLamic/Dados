@@ -7854,6 +7854,7 @@
     // vários caminhos). Redesenhar a cada evento piscaria os gráficos várias
     // vezes seguidas, então as mudanças são agrupadas numa janela curta.
     function scheduleLiveRender() {
+        if (!baseDataLoaded) return;   // 1ºs valores dos listeners, antes da carga base: initDashboard desenha
         clearTimeout(liveRenderTimer);
         liveRenderTimer = setTimeout(() => {
             liveRenderTimer = null;
@@ -7880,16 +7881,27 @@
         }
     }
 
+    // Cada listener avisa quando o 1º valor chega (ou falha): initDashboard espera todos antes de
+    // loadBaseData(), cujos get() passam a ser servidos do cache local em vez de baixar tudo de
+    // novo (antes: ~4,5 MB lidos por get() e mais ~4,5 MB pelos listeners, a cada abertura).
+    let livePrimed = [];
     function watch(path, handler) {
         const reference = ref(db, path);
-        const callback = reference.on('value', handler, error => {
+        let avisar;
+        livePrimed.push(new Promise(ok => { avisar = ok; }));
+        const callback = reference.on('value', snapshot => {
+            if (avisar) { avisar(); avisar = null; }
+            handler(snapshot);
+        }, error => {
+            if (avisar) { avisar(); avisar = null; }
             console.error(`Listener de ${path} interrompido:`, error.message);
         });
         liveRefs.push({ reference, callback });
     }
 
     function startLiveSync() {
-        if (liveRefs.length) return;
+        if (liveRefs.length) return Promise.resolve();
+        livePrimed = [];
         // O primeiro disparo de cada listener chega logo após o attach e traz
         // o mesmo dado que loadBaseData() acabou de ler; o render agrupado
         // absorve essa repetição sem custo visível.
@@ -7939,6 +7951,8 @@
                 scheduleLiveRender();
             });
         });
+        // teto de 20 s: rede lenta não trava a abertura (loadBaseData lê do servidor o que faltar)
+        return Promise.race([Promise.all(livePrimed), new Promise(ok => setTimeout(ok, 20000))]);
     }
 
     function stopLiveSync() {
@@ -7963,6 +7977,7 @@
         if (baseLoad) return baseLoad;
         baseLoad = (async () => {
             try {
+                await startLiveSync();
                 await loadBaseData();
                 baseDataLoaded = true;
                 baseLoadFailed = false;
@@ -7970,7 +7985,6 @@
                 // de loadBaseData() — renderizar antes deixava a lista vazia no
                 // primeiro carregamento (nada para escolher, dashboard em branco).
                 renderEverything();
-                startLiveSync();
             } catch (error) {
                 baseLoadFailed = true;
                 renderEverything();
