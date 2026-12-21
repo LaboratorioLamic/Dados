@@ -1,0 +1,21 @@
+{
+  "_nota": "Configuração web pública de cada projeto Firebase (os mesmos valores já aparecem no código do portal). Usada por trocar-projeto.js.",
+  "applamic": {
+    "apiKey": "AIzaSyD38STN_vG08tlYJBXFtRUWtlcyRexw7Mc",
+    "authDomain": "applamic.firebaseapp.com",
+    "databaseHost": "applamic-default-rtdb.firebaseio.com",
+    "projectId": "applamic",
+    "storageBucket": "applamic.firebasestorage.app",
+    "messagingSenderId": "1038898074287",
+    "appId": "1:1038898074287:web:ec9fa6ce997d415e48fa5a"
+  },
+  "dados-lamic": {
+    "apiKey": "AIzaSyBe8ILABfly2BHCCg27BmiXmb_3hZlhGls",
+    "authDomain": "dados-lamic.firebaseapp.com",
+    "databaseHost": "dados-lamic-default-rtdb.firebaseio.com",
+    "projectId": "dados-lamic",
+    "storageBucket": "dados-lamic.firebasestorage.app",
+    "messagingSenderId": "949848302620",
+    "appId": "1:949848302620:web:c17df5db50a4907b83abd9"
+  }
+}
