@@ -65,9 +65,9 @@ function setupRealtimeSync() {
         _fbReceber('stockMovements', snap);
         if (_appReady) refreshAlmoxIfActive();
     });
-    db.ref('auditLog').on('value', snap => {
-        auditLog = _fbToArr(snap.val()).sort((a, b) => new Date(b.ts) - new Date(a.ts));
-    });
+    // Rastreabilidade: só os registros recentes ao vivo (mesma consulta da leitura inicial → sai da memória).
+    // Com o histórico completo carregado (carregarAuditCompleto), a consulta recente não o substitui.
+    _auditQuery().on('value', snap => { if (!_auditCompleto) _auditAplicar(snap); });
     db.ref('patientContacts').on('value', snap => {
         _fbReceber('patientContacts', snap);
         if (_appReady) {
@@ -124,20 +124,48 @@ function montarFeriadosPortal(raw) {
     return [...out].sort();
 }
 
-// Leitura inicial com listener (não once): ele fica ativo até setupRealtimeSync()
-// ligar os listeners das coleções, que então saem do cache local em vez de
-// baixar /vacinas inteiro uma segunda vez.
+// ─── Rastreabilidade (auditLog): recentes por padrão, completo sob demanda ───
+// O auditLog cresce sem limite e era baixado inteiro a cada abertura (vinha junto com /vacinas).
+// A chave é cronológica (Date.now()_aleatório, audit.js logAudit) e a memória já guardava só 1000.
+// Fusão de usuários (users.js) e limpeza de órfãos (audit.js) carregam o completo antes de agir.
+// Gravações continuam por entrada (auditLog/{id}): nada aqui regrava o nó.
+const AUDIT_RECENTES = 1000;
+let _auditCompleto = false, _auditCompletoP = null;
+function _auditQuery() { return db.ref('auditLog').orderByKey().limitToLast(AUDIT_RECENTES); }
+function _auditAplicar(snap) { auditLog = _fbToArr(snap.val()).sort((a, b) => new Date(b.ts) - new Date(a.ts)); }
+function carregarAuditCompleto() {
+    if (_auditCompletoP) return _auditCompletoP;
+    _auditCompletoP = new Promise((ok, erro) => {
+        let primeira = true;
+        db.ref('auditLog').on('value', snap => {
+            _auditCompleto = true;
+            _auditAplicar(snap);
+            if (primeira) { primeira = false; ok(); }
+        }, e => { _auditCompletoP = null; if (primeira) { primeira = false; erro(e); } });
+    });
+    return _auditCompletoP;
+}
+
+// Leitura inicial: um listener por coleção (antes: /vacinas inteiro, auditLog completo incluído).
+// Os listeners ficam ativos até setupRealtimeSync() ligar os mesmos caminhos, que então saem
+// do cache local em vez de baixar de novo. Resolve só com TODAS as coleções lidas do servidor:
+// _fbCols precisa da base completa (exclusão = base − local).
 let _fbInitOff = null;
 function _fbSoltarInit() { if (_fbInitOff) { setTimeout(_fbInitOff, 5000); _fbInitOff = null; } }
 function initFromFirebase() {
-    return new Promise((ok, erro) => {
-        const r = db.ref();
+    const chaves = [...Object.keys(_fbCols), 'cancelReasons'];
+    const offs = [];
+    const ouvir = (r) => new Promise((ok, erro) => {
         const h = r.on('value', s => ok(s), erro);
-        _fbInitOff = () => r.off('value', h);
-    }).then(snap => {
-        Object.keys(_fbCols).forEach(col => _fbReceber(col, snap.child(col)));
-        _fbReceberMotivos(snap.child('cancelReasons'));
-        auditLog = _fbToArr(snap.child('auditLog').val()).sort((a, b) => new Date(b.ts) - new Date(a.ts));
+        offs.push(() => r.off('value', h));
+    });
+    _fbInitOff = () => offs.forEach(f => f());
+    return Promise.all([...chaves.map(c => ouvir(db.ref(c))), ouvir(_auditQuery())]).then(snaps => {
+        const snap = {};
+        chaves.forEach((c, i) => { snap[c] = snaps[i]; });
+        Object.keys(_fbCols).forEach(col => _fbReceber(col, snap[col]));
+        _fbReceberMotivos(snap.cancelReasons);
+        _auditAplicar(snaps[chaves.length]);
         montarUnidades();
         // holidays: carregado do portal pelo listener de rootDb.ref('feriados')
     });

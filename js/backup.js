@@ -127,7 +127,10 @@
   //   ja      → já tem acesso neste banco: nada muda
   //   ignorar → cadastro inválido, ou inativo quando inativos não entram
   // Nunca sobrescreve perfil, CPF ou grupo que já existam no banco atual.
-  function planoUsuarios(b, atual, gruposAtuais, { eu, outroProjeto, inativos }) {
+  //   authNaoMigrado: o administrador confirmou que as contas do Auth NÃO vieram junto. Sem isso, UID igual ao do
+  //   arquivo pode ser Auth migrado (firebase auth:import preserva UIDs): "recriar" trocaria contas que funcionam
+  //   (com a senha real) por senha provisória, então o usuário fica como "já tem acesso".
+  function planoUsuarios(b, atual, gruposAtuais, { eu, outroProjeto, inativos, authNaoMigrado }) {
     const gruposNovos = {};
     Object.entries(b.grupos || {}).forEach(([id, g]) => {
       if (id !== 'admin' && ehObj(g) && typeof g.nome === 'string' && !tem(gruposAtuais, id)) gruposNovos[id] = g;
@@ -142,6 +145,9 @@
       const lgAtual = atual.logins?.[login], lgArq = b.logins?.[login];
       const uidDeOrigem = outroProjeto && !!lgAtual?.uid && lgAtual.uid === lgArq?.uid;
       if (lgAtual?.uid && !uidDeOrigem) { it.acao = 'ja'; it.obs.push('já tem acesso neste banco'); return it; }
+      if (uidDeOrigem && !authNaoMigrado) {
+        it.acao = 'ja'; it.obs.push('conta de outro banco: marque a opção abaixo se as contas de acesso (Auth) não foram migradas'); return it;
+      }
       if (!it.ativo && !inativos) { it.obs.push('inativo'); return it; }
       it.acao = uidDeOrigem ? 'recriar' : 'criar';
       it.vBase = lgAtual ? (Number(lgAtual.v) || 0) + 1 : 0;
@@ -152,17 +158,25 @@
         let grupo = String(u.grupo || '');
         if (!existeGrupo(grupo)) { it.obs.push(`grupo "${grupo || '—'}" não existe aqui: entra em Colaboradores`); grupo = 'colab'; }
         it.perfil = { ...u, nome, grupo, ativo: !!u.ativo };
+        // regras: cargo e unidade são texto; unidadeId texto de até 64 (valor de outro formato recusaria o PATCH inteiro)
+        ['cargo', 'unidade', 'unidadeId'].forEach((k) => {
+          if (it.perfil[k] == null) { delete it.perfil[k]; return; }
+          if (typeof it.perfil[k] !== 'string') it.perfil[k] = String(it.perfil[k]);
+        });
+        if (it.perfil.unidadeId != null && it.perfil.unidadeId.length > 64) { delete it.perfil.unidadeId; it.obs.push('unidade do arquivo inválida: não copiada'); }
       }
       const p = b.privado?.[login];
       if (ehObj(p) && !atual.privado?.[login]) {
         const { cpf: cpfBruto, ...resto } = p;
-        const cpf = String(cpfBruto || '');
-        const dono = /^\d{11}$/.test(cpf) && cpf !== CPF_ENT ? donoCpf.get(cpf) : null;
-        if (cpf && !/^\d{11}$/.test(cpf)) { it.obs.push('CPF inválido no arquivo: não copiado'); if (Object.keys(resto).length) it.privado = resto; }
-        else if (dono && dono !== login) { it.obs.push(`CPF já pertence a @${dono}: não copiado`); if (Object.keys(resto).length) it.privado = resto; }
+        // regra privado/$login/cpf: texto de 11 dígitos (vazio, número ou outro formato recusaria o PATCH inteiro)
+        const cpf = typeof cpfBruto === 'string' && /^\d{11}$/.test(cpfBruto) ? cpfBruto : '';
+        const dono = cpf && cpf !== CPF_ENT ? donoCpf.get(cpf) : null;
+        const semCpf = () => { if (Object.keys(resto).length) it.privado = resto; };
+        if (!cpf) { if (cpfBruto != null) it.obs.push('CPF inválido no arquivo: será pedido no 1º acesso'); semCpf(); }
+        else if (dono && dono !== login) { it.obs.push(`CPF já pertence a @${dono}: não copiado`); semCpf(); }
         else {
-          it.privado = p;
-          if (cpf && cpf !== CPF_ENT) { it.cpf = cpf; donoCpf.set(cpf, login); }
+          it.privado = { ...resto, cpf };
+          if (cpf !== CPF_ENT) { it.cpf = cpf; donoCpf.set(cpf, login); }
         }
       }
       return it;
@@ -182,6 +196,64 @@
     return up;
   }
 
+  // Cria a conta de um item do plano e grava o vínculo. dep: { criarComVersao, gravar(up), ler(caminho), espera(ms) }.
+  // Devolve { uid, v } ou lança o erro (err.parar = interromper o laço; err.contaMantida = conta do Auth não apagada).
+  // O plano foi montado quando o arquivo foi aberto. Antes de criar a conta, confere no banco o que pode ter
+  // mudado desde então (outro administrador criou o acesso, o perfil, o CPF): nunca sobrescreve o que é mais novo.
+  async function conferirAtual(it, lerBanco, espera) {
+    const ler = (c) => Promise.race([lerBanco(c), espera(8000).then(() => { throw new Error('o banco não respondeu: nada foi criado para este usuário'); })]);
+    const lg = await ler(`logins/${it.login}`);
+    if ((lg?.uid || '') !== (it.uidSoltar || '')) {
+      const e = new Error('o acesso deste usuário mudou depois que o arquivo foi aberto: abra a importação de novo'); e.mudou = true; throw e;
+    }
+    const x = { ...it };
+    if (lg) x.vBase = Math.max(Number(x.vBase) || 0, (Number(lg.v) || 0) + 1);
+    if (x.perfil && (await ler(`usuarios/${it.login}`)) != null) delete x.perfil;
+    if (x.privado && (await ler(`privado/${it.login}`)) != null) { delete x.privado; delete x.cpf; }
+    if (x.cpf) {
+      const dono = await ler(`cpfs/${x.cpf}`);
+      if (dono != null && dono !== it.login) {
+        delete x.cpf;
+        const { cpf, ...resto } = x.privado || {};
+        if (Object.keys(resto).length) x.privado = resto; else delete x.privado;
+      }
+    }
+    return x;
+  }
+
+  async function importarUsuario(itPlano, senha, dep) {
+    let nova = null;
+    try {
+      const it = await conferirAtual(itPlano, dep.ler, dep.espera);
+      const r = await dep.criarComVersao(it.login, it.vBase, senha);
+      nova = r.conta;
+      try { await dep.gravar(gravacaoUsuario(it, r.v, nova.uid)); }
+      catch (e) {
+        // TypeError do fetch = resposta perdida: o PATCH pode ter sido aplicado. Apagar a conta deixaria
+        // logins/{login} apontando para um UID inexistente; confere antes e, na dúvida, mantém a conta
+        // (sem vínculo ela não dá acesso a nada; a próxima importação usa a versão seguinte do e-mail).
+        if (!(e instanceof TypeError)) throw e;
+        let lg = null;
+        try { lg = await Promise.race([dep.ler(`logins/${it.login}`), dep.espera(8000).then(() => { throw new Error('sem resposta'); })]); }
+        catch { lg = null; }
+        if (lg?.uid !== nova.uid) {
+          const c = nova; nova = null;
+          await c.fechar();
+          e.parar = true; e.contaMantida = true;
+          throw e;
+        }
+      }
+      const c = nova; nova = null;
+      await c.fechar();   // antes do próximo createUser no app secundário
+      return { uid: c.uid, v: r.v };
+    } catch (err) {
+      if (nova) { try { await nova.descartar(); } catch {} }
+      // limite de criação de contas ou sem rede: os próximos falhariam igual (recusa das regras: conta o laço)
+      if (err instanceof TypeError || ['auth/too-many-requests', 'auth/quota-exceeded', 'auth/network-request-failed'].includes(err?.code)) err.parar = true;
+      throw err;
+    }
+  }
+
   const contar = (v) => (v && typeof v === 'object' ? Object.values(v).filter((x) => x != null).length : v == null ? 0 : 1);
   const resumo = (mod, d) => mod.nos.reduce((n, no) => n + contar(d?.[no]), 0);
 
@@ -197,7 +269,9 @@
       if (!r.ok) {
         const j = await r.json().catch(() => ({}));
         const negado = r.status === 401 || r.status === 403 || /permission denied/i.test(j.error || '');
-        throw new Error(negado ? 'O banco recusou a operação. Confira se as regras atualizadas (firebase/database.rules.json) foram publicadas.' : j.error || `Erro ${r.status} no banco.`);
+        const e = new Error(negado ? 'O banco recusou a operação. Confira se as regras atualizadas (firebase/database.rules.json) foram publicadas.' : j.error || `Erro ${r.status} no banco.`);
+        e.negado = negado;
+        throw e;
       }
       return r.status === 204 ? null : r.json();
     }
@@ -426,6 +500,7 @@
         <p class="sub" style="margin-bottom:8px"><b>${esc(arquivo)}</b> · gerado em ${esc(dataBR(b.gerado_em))} por ${esc(b.por || '—')}<br>
           Banco de origem: <b>${esc(b.projeto || 'não informado')}</b>${outroProjeto ? ' <span style="color:var(--erro)">(outro banco de dados)</span>' : ' (este banco)'}</p>
         <p data-resumo style="font-size:13.5px;margin-bottom:8px"></p>
+        ${outroProjeto ? `<label style="display:flex;gap:8px;align-items:center;font-size:13.5px;margin-bottom:8px"><input type="checkbox" data-semauth> As contas de acesso (Firebase Auth) <b>não</b> foram migradas para este banco: recriar o acesso de quem veio com o UID do banco de origem</label>` : ''}
         ${nInativos ? `<label style="display:flex;gap:8px;align-items:center;font-size:13.5px;margin-bottom:8px"><input type="checkbox" data-inativos checked> Incluir usuários inativos (${nInativos}): ganham conta, mas continuam inativos</label>` : ''}
         <div class="scroll-x" style="max-height:42vh;overflow:auto"><table class="tabela"><thead><tr><th>Nome</th><th>Login</th><th>Ação</th><th>Obs.</th></tr></thead><tbody data-linhas></tbody></table></div>
         <label class="field" style="margin-top:14px"><span>Senha provisória das contas criadas</span>
@@ -436,14 +511,14 @@
         <p data-st role="status" style="font-size:13px;margin-top:10px;white-space:pre-line"></p>
         <div class="modal-acoes"><button type="button" class="btn ghost" data-x>Fechar</button><button class="btn turq" data-ok disabled></button></div></form>`;
       const q = (s) => $(s, m);
-      const ok = q('[data-ok]'), fechar = q('[data-x]'), senha = q('[data-senha]'), sim = q('[data-sim]'), msg = q('[data-st]'), chkIn = q('[data-inativos]');
+      const ok = q('[data-ok]'), fechar = q('[data-x]'), senha = q('[data-senha]'), sim = q('[data-sim]'), msg = q('[data-st]'), chkIn = q('[data-inativos]'), chkSemAuth = q('[data-semauth]');
       const pend = () => plano.itens.filter((x) => x.acao === 'criar' || x.acao === 'recriar');
       const conta = (a) => plano.itens.filter((x) => x.acao === a).length;
       const pronto = () => !rodando && !terminou && pend().length > 0 && senhaForte(senha.value) && sim.value.trim() === 'SIM';
       const avaliar = () => { ok.disabled = !pronto(); };
 
       function desenhar() {
-        plano = planoUsuarios(b, atual, gruposAtuais, { eu: S.me.login, outroProjeto, inativos: chkIn ? chkIn.checked : true });
+        plano = planoUsuarios(b, atual, gruposAtuais, { eu: S.me.login, outroProjeto, inativos: chkIn ? chkIn.checked : true, authNaoMigrado: !!chkSemAuth?.checked });
         const nG = Object.keys(plano.gruposNovos).length;
         q('[data-resumo]').innerHTML = `Criar acesso: <b>${conta('criar')}</b> · Recriar acesso: <b>${conta('recriar')}</b> · Já têm acesso: <b>${conta('ja')}</b> · Ignorados: <b>${conta('ignorar')}</b>${nG ? ` · Grupos novos: <b>${nG}</b>` : ''}`;
         q('[data-linhas]').innerHTML = plano.itens.map((x) => `<tr><td>${esc(x.nome)}${x.ativo ? '' : ' <small>(inativo)</small>'}</td><td>@${esc(x.login)}</td><td>${ROT[x.acao]}</td><td><small>${esc(x.obs.join('; '))}</small></td></tr>`).join('')
@@ -460,6 +535,7 @@
       senha.oninput = avaliar;
       sim.oninput = () => { sim.value = sim.value.toUpperCase(); avaliar(); };
       if (chkIn) chkIn.onchange = desenhar;
+      if (chkSemAuth) chkSemAuth.onchange = desenhar;
 
       q('form').onsubmit = async (e) => {
         e.preventDefault();
@@ -468,6 +544,7 @@
         rodando = true; travar(true); avaliar();
         fechar.disabled = senha.disabled = sim.disabled = true;
         if (chkIn) chkIn.disabled = true;
+        if (chkSemAuth) chkSemAuth.disabled = true;
         msg.style.color = '';
         const mapa = [], erros = [];
         let parou = '';
@@ -480,21 +557,22 @@
             msg.textContent = `Criando ${nG.length} grupo(s)…`;
             await rest('', { method: 'PATCH', body: JSON.stringify(Object.fromEntries(nG.map((id) => [`grupos/${id}`, plano.gruposNovos[id]]))) });
           }
+          const dep = { criarComVersao, ler, espera, gravar: (up) => rest('', { method: 'PATCH', body: JSON.stringify(up) }) };
+          let negadosSeguidos = 0;
           for (const [i, it] of lista.entries()) {
             msg.textContent = `Criando acesso ${i + 1} de ${lista.length}: ${it.nome}… não feche esta janela.`;
-            let nova = null;
             try {
-              const r = await criarComVersao(it.login, it.vBase, senhaProv);
-              nova = r.conta;
-              await rest('', { method: 'PATCH', body: JSON.stringify(gravacaoUsuario(it, r.v, nova.uid)) });
-              nova.fechar();
-              mapa.push({ login: it.login, nome: it.nome, uid_antigo: it.uidAntigo, uid_novo: nova.uid, v: r.v });
+              const r = await importarUsuario(it, senhaProv, dep);
+              negadosSeguidos = 0;
+              mapa.push({ login: it.login, nome: it.nome, uid_antigo: it.uidAntigo, uid_novo: r.uid, v: r.v });
             } catch (err) {
-              if (nova) nova.descartar();
               console.error(err);
-              erros.push(`@${it.login}: ${traduz(err)}`);
+              erros.push(`@${it.login}: ${traduz(err)}${err?.contaMantida ? ' (a gravação pode não ter terminado: confira este usuário antes de importar de novo)' : ''}`);
+              // 3 recusas seguidas = regras não publicadas ou sem permissão (1 recusa isolada = cadastro que a regra não aceita)
+              if (err?.negado && ++negadosSeguidos >= 3) { parou = 'O banco recusou as gravações.'; break; }
+              if (!err?.negado) negadosSeguidos = 0;
               // limite de criação de contas do Firebase ou sem rede: para aqui; rodar de novo continua de onde parou
-              if (['auth/too-many-requests', 'auth/quota-exceeded', 'auth/network-request-failed'].includes(err?.code) || err instanceof TypeError) {
+              if (err?.parar) {
                 parou = err?.code === 'auth/network-request-failed' || err instanceof TypeError
                   ? 'A conexão caiu.' : 'O Firebase limitou a criação de contas. Aguarde cerca de 1 hora.';
                 break;
@@ -554,5 +632,5 @@
     if (ocupado) st('Há uma operação de backup em andamento. Aguarde.');
   }
 
-  window.LamicBackup = { tela, MODULOS, planoModulo, validarArquivo, lerListaUsuarios, planoUsuarios, gravacaoUsuario };
+  window.LamicBackup = { tela, MODULOS, planoModulo, validarArquivo, lerListaUsuarios, planoUsuarios, gravacaoUsuario, importarUsuario };
 })();

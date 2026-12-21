@@ -1538,11 +1538,16 @@
   // cursos de uma plataforma: [{ tipo:'curso', plat, tema, temaNome, curso, titulo, desc, img }]
   // UniLAMIC vive no mesmo banco (applamic), nó /uniadmin. O trainingData traz as imagens dos cursos (pesado) e
   // muda a cada edição no UniLAMIC: escutar em tempo real reenviava o nó inteiro a todo portal aberto. Os avisos
-  // (imagem e descrição do curso) e o seletor de vínculos ficam bem com uma leitura única, renovada após 10 min.
-  const CURSOS_TTL = 10 * 60 * 1000;
-  function cursosDe(plat) {
+  // (imagem e descrição do curso) e o seletor de vínculos ficam bem com uma leitura única, renovada após 3 h
+  // (com 10 min, cada volta aos Avisos depois de 10 min rebaixava o trainingData inteiro, com as imagens).
+  // Só exibição: nada aqui grava no UniLAMIC. Recarregar a página (F5) busca de novo na hora.
+  // O seletor de vínculos (quem escreve o aviso) pede cópia de até 10 min, como antes: curso recém-criado aparece.
+  const CURSOS_TTL = 3 * 60 * 60 * 1000, CURSOS_TTL_SELETOR = 10 * 60 * 1000, cursosEm = {};
+  function cursosDe(plat, maxIdade = CURSOS_TTL) {
     const chave = `curso:${plat}`;
+    if (vincVivo[chave] && Date.now() - (cursosEm[chave] || 0) > maxIdade) { vincVivo[chave].parar?.(); delete vincVivo[chave]; }
     return vivo(chave, (emitir, erro) => {
+      cursosEm[chave] = Date.now();
       ref(`uniadmin/${plat}/trainingData`).get().then((snap) => emitir(cursosMap(plat, snap.val())), erro);
       const t = setTimeout(() => { if (vincVivo[chave]?.parar === parar) delete vincVivo[chave]; }, CURSOS_TTL);
       const parar = () => clearTimeout(t);
@@ -2325,7 +2330,7 @@
     const trocarPlat = (plat) => {
       vcTipo = 'curso'; vcPlat = plat;
       $$('[data-plat]', vc).forEach((b) => b.classList.toggle('on', b.dataset.plat === plat));
-      carregar(() => cursosDe(plat), `cursos de ${UNI_PLATS[plat].nome}`, () => trocarPlat(plat));
+      carregar(() => cursosDe(plat, CURSOS_TTL_SELETOR), `cursos de ${UNI_PLATS[plat].nome}`, () => trocarPlat(plat));
     };
     const trocarGrupo = (g) => {
       vcGrupo = g;
@@ -2333,7 +2338,7 @@
       $$('[data-g]', vc).forEach((el) => { el.hidden = el.dataset.g !== g; });
       vcBusca.value = '';
       if (g === 'unilamic' && !vcCont) { vcCont = true;
-        Object.keys(UNI_PLATS).forEach((k) => cursosDe(k).then((l) => { const q = $(`[data-qtp="${k}"]`, vc); if (q) q.textContent = l.length; }).catch(() => {})); }
+        Object.keys(UNI_PLATS).forEach((k) => cursosDe(k, CURSOS_TTL_SELETOR).then((l) => { const q = $(`[data-qtp="${k}"]`, vc); if (q) q.textContent = l.length; }).catch(() => {})); }
       if (g === 'unilamic') trocarPlat(vcPlat); else trocarTipo(grupoDe(vcTipo) === 'docs' ? vcTipo : 'pop');
     };
     $$('[data-grupo]', vc).forEach((b) => b.onclick = () => { if (b.dataset.grupo !== vcGrupo) trocarGrupo(b.dataset.grupo); });

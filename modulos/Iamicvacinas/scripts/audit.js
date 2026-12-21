@@ -190,6 +190,25 @@ function _renderAuditTimeline() {
         list.innerHTML = `<div>${timelineHtml}</div>${paginationHtml}`;
         list.scrollTop = 0;
     }
+    _auditBarraCompleto(list);
+}
+
+// Só os registros recentes estão carregados: avisa e oferece o histórico completo (baixado sob demanda)
+function _auditBarraCompleto(list) {
+    if (typeof _auditCompleto === 'undefined' || _auditCompleto || !list) return;
+    const bar = document.createElement('div');
+    bar.className = 'flex items-center justify-between gap-2 pt-3 mt-3 border-t border-slate-100 text-[11px] text-slate-400';
+    bar.innerHTML = `<span><i class="fas fa-circle-info mr-1"></i>Mostrando o histórico recente (últimos ${AUDIT_RECENTES} registros do sistema).</span>
+        <button type="button" class="h-8 px-3 rounded-xl text-xs font-black bg-slate-100 text-slate-600 hover:bg-slate-200 flex items-center gap-1.5 shrink-0">
+            <i class="fas fa-clock-rotate-left text-[10px]"></i> Carregar histórico completo</button>`;
+    const btn = bar.querySelector('button');
+    btn.onclick = () => {
+        btn.disabled = true;
+        btn.innerHTML = '<i class="fas fa-circle-notch fa-spin text-[10px]"></i> Carregando…';
+        carregarAuditCompleto().then(() => _renderAuditTimeline())
+            .catch(() => { btn.disabled = false; btn.innerHTML = '<i class="fas fa-rotate-right text-[10px]"></i> Tentar de novo'; showNotification('Não foi possível carregar o histórico completo.', 'error'); });
+    };
+    list.appendChild(bar);
 }
 
 function auditGoToPage(page) {
@@ -235,6 +254,12 @@ function clearAuditFilter() {
 
 function cleanOrphanAuditLogs() {
     if (!isCurrentUserAdmin()) return;
+    // a limpeza precisa do histórico completo (a memória só tem os registros recentes)
+    if (typeof _auditCompleto !== 'undefined' && !_auditCompleto) {
+        showNotification('Carregando o histórico completo…', 'info');
+        carregarAuditCompleto().then(cleanOrphanAuditLogs).catch(() => showNotification('Não foi possível carregar o histórico completo.', 'error'));
+        return;
+    }
     const patientIds   = new Set(patients.map(p => String(p.id)));
     const vaccineIds   = new Set(vaccines.map(v => String(v.id)));
     const appointIds   = new Set(appointments.map(a => String(a.id)));

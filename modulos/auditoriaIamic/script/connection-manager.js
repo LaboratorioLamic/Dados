@@ -26,10 +26,58 @@
         try { window.firebaseGoOffline(); } catch (_) {}
     }
     function _goOnline() {
+        var voltando = window._intentionalOffline === true;
         window._intentionalOffline = false;
         if (!window.firebaseGoOnline) return;
         try { window.firebaseGoOnline(); } catch (_) {}
+        if (voltando) _ressincronizar();
     }
+
+    // --- Ressincronização ao voltar de uma desconexão intencional (aba oculta, inatividade, iframe fora da tela) ---
+    // Desconectada, a tela não recebeu o que outras pessoas gravaram. Sem isto, o 1º clique após voltar
+    // agia sobre dado velho: gravações que regravam o nó inteiro a partir da memória (kanbanOrder,
+    // kanban.js _kbPersistOrder) entravam na fila antes de a reconexão trazer as mudanças dos outros e,
+    // ao reconectar, sobrescreviam a gravação mais nova. Um véu "Atualizando dados…" segura os cliques
+    // até o servidor responder a uma leitura mínima (lastUpdate, poucos bytes, sem listener nela):
+    // ao reconectar o SDK reenvia primeiro os listens e só depois as leituras pendentes, e o servidor
+    // responde na ordem, então quando ela volta os dados novos já chegaram. Teto de 8 s: depois disso
+    // libera como antes (e o aviso de offline do offline.js assume se a rede tiver caído).
+    var SYNC_MAX_MS = 8000;
+    var _veu = null, _veuTimer = null, _syncVez = 0;
+    function _mostrarVeu() {
+        try {
+            if (!document.body) return;
+            if (!_veu) {
+                _veu = document.createElement('div');
+                _veu.id = 'cm-ressync';
+                _veu.setAttribute('role', 'status');
+                _veu.setAttribute('aria-live', 'polite');
+                _veu.style.cssText = 'position:fixed;inset:0;z-index:2147480000;background:rgba(15,23,42,.18);cursor:progress;display:flex;align-items:flex-start;justify-content:center;padding-top:18vh';
+                _veu.innerHTML = '<span style="display:inline-flex;gap:10px;align-items:center;background:#fff;color:#162036;border-radius:999px;padding:10px 18px;box-shadow:0 6px 24px rgba(0,0,0,.18);font:600 14px/1.2 system-ui,sans-serif"><i class="fas fa-circle-notch fa-spin"></i> Atualizando dados…</span>';
+                // engole cliques/teclas enquanto sincroniza
+                ['mousedown', 'mouseup', 'click', 'touchstart', 'keydown', 'dragstart', 'drop'].forEach(function (ev) {
+                    _veu.addEventListener(ev, function (e) { e.preventDefault(); e.stopPropagation(); }, true);
+                });
+            }
+            if (!_veu.parentNode) document.body.appendChild(_veu);
+        } catch (_) {}
+    }
+    function _tirarVeu() {
+        clearTimeout(_veuTimer); _veuTimer = null;
+        try { if (_veu && _veu.parentNode) _veu.parentNode.removeChild(_veu); } catch (_) {}
+    }
+    function _ressincronizar() {
+        var vez = ++_syncVez;
+        var fim = function () { if (vez === _syncVez) _tirarVeu(); };
+        _mostrarVeu();
+        clearTimeout(_veuTimer);
+        _veuTimer = setTimeout(fim, SYNC_MAX_MS);
+        try {
+            if (!window.firebaseGet || !window.firebaseRef || !window.firebaseDatabase) return fim();
+            window.firebaseGet(window.firebaseRef(window.firebaseDatabase, 'lastUpdate')).then(fim, fim);
+        } catch (_) { fim(); }
+    }
+    window.cmRessincronizando = function () { return !!(_veu && _veu.parentNode); };
 
     // --- (4) Inatividade ---
     function _resetIdle() {
@@ -130,6 +178,7 @@
         clearTimeout(_idleTimer);   _idleTimer = null;
         clearInterval(_frameTimer); _frameTimer = null;
         _pausadoFrame = false; _frameOcultoDesde = 0;
+        _syncVez++; _tirarVeu();
         document.removeEventListener('visibilitychange', _onVisibility);
         window.removeEventListener('pagehide', _onPageHide);
         window._intentionalOffline = false;

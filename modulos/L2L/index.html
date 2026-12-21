@@ -836,7 +836,9 @@
       if (_modoCarimbo && !_ouvindoCarimbo) {
         _ouvindoCarimbo = true;
         let primeira = true;
-        _r('_versoes').on('value', () => { if (primeira) { primeira = false; return; } recarregarTempoReal(); }, () => {});
+        // listener cancelado (leitura do carimbo revogada): volta aos listeners vivos, senão a tabela pararia de atualizar
+        _r('_versoes').on('value', () => { if (primeira) { primeira = false; return; } recarregarTempoReal(); },
+          () => { _modoCarimbo = false; _ouvindoCarimbo = false; recarregarTempoReal(); });
       }
       return _modoCarimbo;
     }

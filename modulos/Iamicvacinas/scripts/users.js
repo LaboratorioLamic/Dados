@@ -380,7 +380,10 @@ function saveUser(e) {
                 const novoId = appUsers[idx].id;
                 if (fundir.nome !== nome && renomearReferencias(fundir.nome, nome)) mudouDados = true;
                 patientContacts.forEach(c => { if (c.autorId == fundir.id) { c.autorId = novoId; mudouDados = true; } });
-                (auditLog || []).forEach(a => { if (a.userId == fundir.id) { a.userId = novoId; a.userName = nome; db.ref('auditLog/' + a.id).update({ userId: novoId, userName: nome }).catch(() => {}); } });
+                // histórico completo (a memória só tem os recentes): registros antigos também passam para este usuário
+                const _idFundido = fundir.id;
+                carregarAuditCompleto().then(() => (auditLog || []).forEach(a => { if (a.userId == _idFundido) { a.userId = novoId; a.userName = nome; db.ref('auditLog/' + a.id).update({ userId: novoId, userName: nome }).catch(() => {}); } }))
+                    .catch(() => showNotification('Não foi possível atualizar o histórico antigo do usuário unificado.', 'error'));
                 if (!appUsers[idx].grupoId && !appUsers[idx].isAdmin) appUsers[idx].grupoId = fundir.grupoId || null;
                 if (fundir.isAdmin) appUsers[idx].isAdmin = true;
                 appUsers.splice(appUsers.findIndex(x => x.id == fundir.id), 1);
