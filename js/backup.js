@@ -98,13 +98,97 @@
     return mods;
   }
 
+  // ---- lista de usuários: exportar e importar, inclusive em outro banco (outro projeto Firebase) ----
+  // Senhas ficam no Firebase Auth e não podem ser lidas pelo navegador: quem ganha conta na importação
+  // recebe a senha provisória digitada pelo administrador, com troca (e CPF, se faltar) no primeiro acesso.
+  const FORMATO_USR = 'lamic-usuarios', VERSAO_USR = 1, LOGIN_OK = /^[a-z0-9]{1,14}$/, CPF_ENT = '00000000000';
+
+  // Aceita o arquivo da lista de usuários ou um backup do módulo "Usuários do portal" (de qualquer banco).
+  function lerListaUsuarios(j) {
+    let contas, grupos;
+    if (ehObj(j) && j.formato === FORMATO_USR) {
+      if (j.versao !== VERSAO_USR) throw new Error('Versão da lista de usuários não suportada.');
+      ({ contas, grupos } = j);
+    } else if (ehObj(j) && j.formato === FORMATO && ehObj(j.modulos)) {
+      contas = j.modulos.contas; grupos = j.modulos.portal?.grupos;
+    } else throw new Error('Este arquivo não é uma lista de usuários nem um backup do portal.');
+    if (!ehObj(contas) || !ehObj(contas.usuarios) || !ehObj(contas.logins)) throw new Error('O arquivo não tem a lista de usuários.');
+    return {
+      projeto: String(j.projeto || ''), gerado_em: j.gerado_em, por: j.por,
+      usuarios: contas.usuarios, logins: contas.logins, privado: ehObj(contas.privado) ? contas.privado : {},
+      convites: {}, grupos: ehObj(grupos) ? grupos : {},
+    };
+  }
+
+  // Função pura: o que fazer com cada usuário do arquivo, comparado com o banco atual.
+  //   criar   → conta nova no Auth; perfil e CPF do arquivo entram só se ainda não existirem aqui
+  //   recriar → o cadastro já está aqui, mas com o UID do banco de origem (dados importados de outro
+  //             projeto): cria a conta de acesso neste Auth e troca o UID
+  //   ja      → já tem acesso neste banco: nada muda
+  //   ignorar → cadastro inválido, ou inativo quando inativos não entram
+  // Nunca sobrescreve perfil, CPF ou grupo que já existam no banco atual.
+  function planoUsuarios(b, atual, gruposAtuais, { eu, outroProjeto, inativos }) {
+    const gruposNovos = {};
+    Object.entries(b.grupos || {}).forEach(([id, g]) => {
+      if (id !== 'admin' && ehObj(g) && typeof g.nome === 'string' && !tem(gruposAtuais, id)) gruposNovos[id] = g;
+    });
+    const existeGrupo = (id) => !!id && (tem(gruposAtuais, id) || tem(gruposNovos, id));
+    const donoCpf = new Map(Object.entries(atual.cpfs || {}));
+    const itens = Object.entries(b.usuarios).map(([login, u]) => {
+      const nome = String(u?.nome || '').trim();
+      const it = { login, nome: nome || login, ativo: !!u?.ativo, acao: 'ignorar', obs: [] };
+      if (!LOGIN_OK.test(login) || !ehObj(u) || !nome) { it.obs.push('cadastro inválido no arquivo'); return it; }
+      if (login === eu) { it.acao = 'ja'; it.obs.push('é você'); return it; }
+      const lgAtual = atual.logins?.[login], lgArq = b.logins?.[login];
+      const uidDeOrigem = outroProjeto && !!lgAtual?.uid && lgAtual.uid === lgArq?.uid;
+      if (lgAtual?.uid && !uidDeOrigem) { it.acao = 'ja'; it.obs.push('já tem acesso neste banco'); return it; }
+      if (!it.ativo && !inativos) { it.obs.push('inativo'); return it; }
+      it.acao = uidDeOrigem ? 'recriar' : 'criar';
+      it.vBase = lgAtual ? (Number(lgAtual.v) || 0) + 1 : 0;
+      it.uidAntigo = String(lgArq?.uid || '');
+      it.uidSoltar = uidDeOrigem ? lgAtual.uid : '';
+      it.convite = tem(atual.convites, login);
+      if (!atual.usuarios?.[login]) {
+        let grupo = String(u.grupo || '');
+        if (!existeGrupo(grupo)) { it.obs.push(`grupo "${grupo || '—'}" não existe aqui: entra em Colaboradores`); grupo = 'colab'; }
+        it.perfil = { ...u, nome, grupo, ativo: !!u.ativo };
+      }
+      const p = b.privado?.[login];
+      if (ehObj(p) && !atual.privado?.[login]) {
+        const { cpf: cpfBruto, ...resto } = p;
+        const cpf = String(cpfBruto || '');
+        const dono = /^\d{11}$/.test(cpf) && cpf !== CPF_ENT ? donoCpf.get(cpf) : null;
+        if (cpf && !/^\d{11}$/.test(cpf)) { it.obs.push('CPF inválido no arquivo: não copiado'); if (Object.keys(resto).length) it.privado = resto; }
+        else if (dono && dono !== login) { it.obs.push(`CPF já pertence a @${dono}: não copiado`); if (Object.keys(resto).length) it.privado = resto; }
+        else {
+          it.privado = p;
+          if (cpf && cpf !== CPF_ENT) { it.cpf = cpf; donoCpf.set(cpf, login); }
+        }
+      }
+      return it;
+    });
+    itens.sort((x, y) => x.nome.localeCompare(y.nome, 'pt-BR'));
+    return { itens, gruposNovos };
+  }
+
+  // Gravação de um usuário (multi-caminho, atômica) depois que a conta do Auth existe.
+  function gravacaoUsuario(it, v, uid) {
+    const up = { [`logins/${it.login}`]: { v, uid, trocar: true }, [`uids/${uid}`]: it.login };
+    if (it.uidSoltar && it.uidSoltar !== uid) up[`uids/${it.uidSoltar}`] = null;
+    if (it.perfil) up[`usuarios/${it.login}`] = it.perfil;
+    if (it.privado) up[`privado/${it.login}`] = it.privado;
+    if (it.cpf) up[`cpfs/${it.cpf}`] = it.login;
+    if (it.convite) up[`convites/${it.login}`] = null;
+    return up;
+  }
+
   const contar = (v) => (v && typeof v === 'object' ? Object.values(v).filter((x) => x != null).length : v == null ? 0 : 1);
   const resumo = (mod, d) => mod.nos.reduce((n, no) => n + contar(d?.[no]), 0);
 
   // ---- tela ----
   let ocupado = false;   // vale mesmo se a aba for redesenhada durante uma operação
   async function tela(el, ctx) {
-    const { S, cfg, $, $$, esc, ler, auditar, toast, traduz, dataBR, fecharModulosOcultos } = ctx;
+    const { S, cfg, $, $$, esc, ler, auditar, toast, traduz, dataBR, fecharModulosOcultos, criarContaAuth, senhaForte, regrasSenha } = ctx;
     const base = cfg.firebase.databaseURL.replace(/\/$/, '');
 
     async function rest(caminho, opc = {}) {
@@ -143,15 +227,18 @@
     }
 
     const carimbo = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 19).replace('T', '_').replace(/:/g, '-'); };
-    function salvar(modulos, rotulo) {
-      const txt = JSON.stringify({ formato: FORMATO, versao: VERSAO, projeto: cfg.firebase.projectId, gerado_em: Date.now(), por: S.me.login, modulos });
+    function baixarArquivo(obj, nome) {
       const a = document.createElement('a');
-      a.href = URL.createObjectURL(new Blob([txt], { type: 'application/json' }));
-      a.download = `backup_lamic_${rotulo}_${carimbo()}.json`;
+      a.href = URL.createObjectURL(new Blob([JSON.stringify(obj)], { type: 'application/json' }));
+      a.download = nome;
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 60000);
     }
-    const st = (t, erro = false) => { const s = $('#bk-st', el); if (s) { s.textContent = t; s.style.color = erro ? 'var(--erro)' : ''; } };
+    function salvar(modulos, rotulo) {
+      baixarArquivo({ formato: FORMATO, versao: VERSAO, projeto: cfg.firebase.projectId, gerado_em: Date.now(), por: S.me.login, modulos }, `backup_lamic_${rotulo}_${carimbo()}.json`);
+    }
+    const st = (t, erro = false, id = '#bk-st') => { const s = $(id, el); if (s) { s.textContent = t; s.style.color = erro ? 'var(--erro)' : ''; } };
+    const stU = (t, erro = false) => st(t, erro, '#usr-st');
     const prender = (e) => { e.preventDefault(); e.returnValue = ''; };
     const travar = (v) => {
       ocupado = v; $$('button', el).forEach((b) => { b.disabled = v; });
@@ -274,6 +361,176 @@
       inp.focus();
     }
 
+    // ---- lista de usuários ----
+    const souAdmin = () => S.me?.grupo === 'admin';
+    const MOD_CONTAS = MODULOS.find((x) => x.id === 'contas');
+
+    async function exportarUsuarios() {
+      if (ocupado || !souAdmin()) return;
+      travar(true);
+      try {
+        stU('Exportando lista de usuários…');
+        const contas = await coletar(MOD_CONTAS);
+        const grupos = (await rest('grupos')) || {};
+        baixarArquivo({ formato: FORMATO_USR, versao: VERSAO_USR, projeto: cfg.firebase.projectId, gerado_em: Date.now(), por: S.me.login, contas, grupos },
+          `usuarios_lamic_${carimbo()}.json`);
+        const n = contar(contas.usuarios);
+        auditar('usuarios_exportados', `${n} usuário(s)`);
+        stU(`Lista exportada: ${n} usuário(s) e ${contar(grupos)} grupo(s). Guarde em local seguro: contém CPFs.`);
+      } catch (e) { console.error(e); stU(`Exportação interrompida: ${traduz(e)}`, true); }
+      finally { travar(false); }
+    }
+
+    function escolherListaUsuarios() {
+      if (ocupado || !souAdmin()) return;
+      const inp = document.createElement('input');
+      inp.type = 'file'; inp.accept = '.json,application/json';
+      inp.onchange = async () => {
+        const f = inp.files?.[0]; if (!f) return;
+        travar(true);
+        try {
+          let j;
+          try { j = JSON.parse(await f.text()); } catch { throw new Error('Arquivo JSON inválido.'); }
+          const b = lerListaUsuarios(j);
+          stU('Comparando com o banco atual…');
+          const atual = await coletar(MOD_CONTAS, b);
+          const gruposAtuais = (await rest('grupos')) || {};
+          stU('');
+          travar(false);
+          confirmarImportacao(f.name, b, atual, gruposAtuais);
+        } catch (e) { console.error(e); travar(false); stU(traduz(e), true); toast(traduz(e)); }
+      };
+      inp.click();
+    }
+
+    async function criarComVersao(login, v0, senha) {
+      // e-mail login.v já usado no Auth (conta antiga sem vínculo no banco): tenta a versão seguinte
+      for (let v = v0; v < v0 + 6; v++) {
+        try { return { v, conta: await criarContaAuth(login, v, senha) }; }
+        catch (e) { if (e?.code !== 'auth/email-already-in-use') throw e; }
+      }
+      throw new Error('o e-mail de acesso já existe no Firebase Auth em várias versões');
+    }
+
+    function confirmarImportacao(arquivo, b, atual, gruposAtuais) {
+      const projeto = cfg.firebase.projectId;
+      const outroProjeto = !!b.projeto && b.projeto !== projeto;
+      const nInativos = Object.values(b.usuarios).filter((u) => ehObj(u) && !u.ativo).length;
+      const ROT = { criar: 'Criar acesso', recriar: 'Recriar acesso', ja: 'Já tem acesso', ignorar: 'Ignorado' };
+      let plano = null, rodando = false, terminou = false;
+
+      const m = document.createElement('div');
+      m.className = 'modal';
+      m.innerHTML = `<form class="modal-box largo" autocomplete="off">
+        <h2>Importar lista de usuários</h2>
+        <p class="sub" style="margin-bottom:8px"><b>${esc(arquivo)}</b> · gerado em ${esc(dataBR(b.gerado_em))} por ${esc(b.por || '—')}<br>
+          Banco de origem: <b>${esc(b.projeto || 'não informado')}</b>${outroProjeto ? ' <span style="color:var(--erro)">(outro banco de dados)</span>' : ' (este banco)'}</p>
+        <p data-resumo style="font-size:13.5px;margin-bottom:8px"></p>
+        ${nInativos ? `<label style="display:flex;gap:8px;align-items:center;font-size:13.5px;margin-bottom:8px"><input type="checkbox" data-inativos checked> Incluir usuários inativos (${nInativos}): ganham conta, mas continuam inativos</label>` : ''}
+        <div class="scroll-x" style="max-height:42vh;overflow:auto"><table class="tabela"><thead><tr><th>Nome</th><th>Login</th><th>Ação</th><th>Obs.</th></tr></thead><tbody data-linhas></tbody></table></div>
+        <label class="field" style="margin-top:14px"><span>Senha provisória das contas criadas</span>
+          <input data-senha type="text" spellcheck="false" autocomplete="off" placeholder="Ex.: Lamic2026"></label>
+        <small style="display:block;color:var(--txt-2);font-size:12.5px">${esc(regrasSenha.join(' · '))}. Cada pessoa troca a senha (e informa o CPF, se faltar) no primeiro acesso.</small>
+        <p style="font-size:12.5px;color:var(--txt-2);margin-top:8px">Perfis, CPFs e grupos que já existem neste banco não são alterados. Uma cópia dos usuários atuais é baixada antes. ${outroProjeto ? 'No fim é baixado o mapa de UIDs (antigo → novo), para corrigir dados guardados por UID.' : ''}</p>
+        <label class="bk-sim">Digite <b>SIM</b> para confirmar<input data-sim autocomplete="off" spellcheck="false" maxlength="3" placeholder="SIM"></label>
+        <p data-st role="status" style="font-size:13px;margin-top:10px;white-space:pre-line"></p>
+        <div class="modal-acoes"><button type="button" class="btn ghost" data-x>Fechar</button><button class="btn turq" data-ok disabled></button></div></form>`;
+      const q = (s) => $(s, m);
+      const ok = q('[data-ok]'), fechar = q('[data-x]'), senha = q('[data-senha]'), sim = q('[data-sim]'), msg = q('[data-st]'), chkIn = q('[data-inativos]');
+      const pend = () => plano.itens.filter((x) => x.acao === 'criar' || x.acao === 'recriar');
+      const conta = (a) => plano.itens.filter((x) => x.acao === a).length;
+      const pronto = () => !rodando && !terminou && pend().length > 0 && senhaForte(senha.value) && sim.value.trim() === 'SIM';
+      const avaliar = () => { ok.disabled = !pronto(); };
+
+      function desenhar() {
+        plano = planoUsuarios(b, atual, gruposAtuais, { eu: S.me.login, outroProjeto, inativos: chkIn ? chkIn.checked : true });
+        const nG = Object.keys(plano.gruposNovos).length;
+        q('[data-resumo]').innerHTML = `Criar acesso: <b>${conta('criar')}</b> · Recriar acesso: <b>${conta('recriar')}</b> · Já têm acesso: <b>${conta('ja')}</b> · Ignorados: <b>${conta('ignorar')}</b>${nG ? ` · Grupos novos: <b>${nG}</b>` : ''}`;
+        q('[data-linhas]').innerHTML = plano.itens.map((x) => `<tr><td>${esc(x.nome)}${x.ativo ? '' : ' <small>(inativo)</small>'}</td><td>@${esc(x.login)}</td><td>${ROT[x.acao]}</td><td><small>${esc(x.obs.join('; '))}</small></td></tr>`).join('')
+          || '<tr><td colspan="4">O arquivo não tem usuários.</td></tr>';
+        const n = pend().length;
+        ok.innerHTML = `<i class="fas fa-file-import"></i> ${n ? `Importar ${n}` : 'Nada a importar'}`;
+        avaliar();
+      }
+      const sair = () => { if (rodando) return; document.removeEventListener('keydown', tecla); m.remove(); if (terminou) tela(el, ctx); };
+      const tecla = (e) => { if (e.key === 'Escape') sair(); };
+      document.addEventListener('keydown', tecla);
+      fechar.onclick = sair;
+      m.addEventListener('click', (e) => { if (e.target === m) sair(); });
+      senha.oninput = avaliar;
+      sim.oninput = () => { sim.value = sim.value.toUpperCase(); avaliar(); };
+      if (chkIn) chkIn.onchange = desenhar;
+
+      q('form').onsubmit = async (e) => {
+        e.preventDefault();
+        if (!pronto() || ocupado || !souAdmin()) return;
+        const lista = pend(), senhaProv = senha.value;
+        rodando = true; travar(true); avaliar();
+        fechar.disabled = senha.disabled = sim.disabled = true;
+        if (chkIn) chkIn.disabled = true;
+        msg.style.color = '';
+        const mapa = [], erros = [];
+        let parou = '';
+        try {
+          fecharModulosOcultos();
+          salvar({ contas: atual }, 'antes-da-importacao-usuarios');
+          await espera(500);
+          const nG = Object.keys(plano.gruposNovos);
+          if (nG.length) {
+            msg.textContent = `Criando ${nG.length} grupo(s)…`;
+            await rest('', { method: 'PATCH', body: JSON.stringify(Object.fromEntries(nG.map((id) => [`grupos/${id}`, plano.gruposNovos[id]]))) });
+          }
+          for (const [i, it] of lista.entries()) {
+            msg.textContent = `Criando acesso ${i + 1} de ${lista.length}: ${it.nome}… não feche esta janela.`;
+            let nova = null;
+            try {
+              const r = await criarComVersao(it.login, it.vBase, senhaProv);
+              nova = r.conta;
+              await rest('', { method: 'PATCH', body: JSON.stringify(gravacaoUsuario(it, r.v, nova.uid)) });
+              nova.fechar();
+              mapa.push({ login: it.login, nome: it.nome, uid_antigo: it.uidAntigo, uid_novo: nova.uid, v: r.v });
+            } catch (err) {
+              if (nova) nova.descartar();
+              console.error(err);
+              erros.push(`@${it.login}: ${traduz(err)}`);
+              // limite de criação de contas do Firebase ou sem rede: para aqui; rodar de novo continua de onde parou
+              if (['auth/too-many-requests', 'auth/quota-exceeded', 'auth/network-request-failed'].includes(err?.code) || err instanceof TypeError) {
+                parou = err?.code === 'auth/network-request-failed' || err instanceof TypeError
+                  ? 'A conexão caiu.' : 'O Firebase limitou a criação de contas. Aguarde cerca de 1 hora.';
+                break;
+              }
+            }
+            await espera(250);
+          }
+        } catch (err) {
+          console.error(err);
+          erros.push(traduz(err));
+          parou = 'A importação parou antes de criar as contas.';
+        }
+        if (mapa.length) {
+          baixarArquivo({ formato: 'lamic-mapa-uids', projeto_origem: b.projeto, projeto_destino: projeto, gerado_em: Date.now(), por: S.me.login, contas: mapa },
+            `mapa_uids_${carimbo()}.json`);
+          auditar('usuarios_importados', `${mapa.length} de ${lista.length} (${arquivo}${outroProjeto ? `, origem ${b.projeto}` : ''})`);
+        }
+        rodando = false; terminou = true; travar(false);
+        fechar.disabled = false; fechar.textContent = 'Concluir';
+        ok.remove();
+        const faltam = lista.length - mapa.length;
+        msg.style.color = erros.length ? 'var(--erro)' : 'var(--ok)';
+        msg.textContent = [
+          `${mapa.length} de ${lista.length} conta(s) criada(s). Senha provisória: a que você digitou.`,
+          parou && `${parou} Importe o mesmo arquivo de novo: quem já tem acesso é pulado.`,
+          !parou && faltam ? `${faltam} com erro:` : '',
+          ...erros.slice(0, 20), erros.length > 20 ? `… e mais ${erros.length - 20}.` : '',
+        ].filter(Boolean).join('\n');
+        stU(`Importação concluída: ${mapa.length} conta(s) criada(s).`, !!erros.length);
+      };
+
+      desenhar();
+      document.body.appendChild(m);
+      senha.focus();
+    }
+
     el.innerHTML = `<div class="card">
       <div class="secao-head bk-topo"><div><h2>Backups</h2><p>Um arquivo por módulo. Se o navegador pedir, permita vários downloads. Arquivos anexados no Google Drive e senhas não entram.</p></div>
         <span><button class="btn turq" id="bk-tudo"><i class="fas fa-download"></i> Baixar todos os módulos</button>
@@ -281,7 +538,14 @@
       <p id="bk-st" role="status"></p>
       <div class="bk-grade">${MODULOS.map((x) => `<div class="bk-card"><span class="perm-ic"><i class="${x.icone}"></i></span><div><b>${esc(x.nome)}</b>${x.nota ? `<small>${esc(x.nota)}</small>` : ''}</div>
         <div class="bk-bts"><button class="btn sm ghost" data-bx="${x.id}"><i class="fas fa-download"></i> Baixar</button>
-        ${x.soBaixar ? '' : `<button class="btn sm ghost" data-rc="${x.id}"><i class="fas fa-clock-rotate-left"></i> Recuperar</button>`}</div></div>`).join('')}</div></div>`;
+        ${x.soBaixar ? '' : `<button class="btn sm ghost" data-rc="${x.id}"><i class="fas fa-clock-rotate-left"></i> Recuperar</button>`}</div></div>`).join('')}</div></div>
+      <div class="card" style="margin-top:16px">
+      <div class="secao-head bk-topo"><div><h2>Lista de usuários</h2><p>Exporta cadastros, grupos e CPFs dos usuários do portal. A importação cria o acesso de quem ainda não tem conta neste banco, inclusive vindo de outro banco de dados (outro projeto Firebase), para uma migração de emergência. Senhas não saem do Firebase Auth: cada conta criada recebe uma senha provisória, com troca obrigatória no primeiro acesso.</p></div>
+        <span><button class="btn turq" id="usr-exp"><i class="fas fa-file-export"></i> Exportar lista</button>
+        <button class="btn ghost" id="usr-imp"><i class="fas fa-file-import"></i> Importar lista</button></span></div>
+      <p id="usr-st" role="status" style="min-height:1.5em;margin:8px 0 0;font-size:13px;color:var(--txt-2)"></p></div>`;
+    $('#usr-exp', el).onclick = () => exportarUsuarios();
+    $('#usr-imp', el).onclick = () => escolherListaUsuarios();
     const achar = (id) => MODULOS.find((x) => x.id === id);
     $('#bk-tudo', el).onclick = () => baixar(MODULOS);
     $('#bk-rec', el).onclick = () => escolher(null);
@@ -290,5 +554,5 @@
     if (ocupado) st('Há uma operação de backup em andamento. Aguarde.');
   }
 
-  window.LamicBackup = { tela, MODULOS, planoModulo, validarArquivo };
+  window.LamicBackup = { tela, MODULOS, planoModulo, validarArquivo, lerListaUsuarios, planoUsuarios, gravacaoUsuario };
 })();

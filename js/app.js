@@ -1536,13 +1536,17 @@
       desc: String(t.description || '').trim(), img: typeof t.image === 'string' && /^(data:image\/|https:)/.test(t.image) ? t.image : '' }))))
     .sort((a, b) => a.titulo.localeCompare(b.titulo, 'pt-BR', { numeric: true }));
   // cursos de uma plataforma: [{ tipo:'curso', plat, tema, temaNome, curso, titulo, desc, img }]
-  // UniLAMIC vive no mesmo banco (applamic), nó /uniadmin: escuta o trainingData da plataforma em tempo real
+  // UniLAMIC vive no mesmo banco (applamic), nó /uniadmin. O trainingData traz as imagens dos cursos (pesado) e
+  // muda a cada edição no UniLAMIC: escutar em tempo real reenviava o nó inteiro a todo portal aberto. Os avisos
+  // (imagem e descrição do curso) e o seletor de vínculos ficam bem com uma leitura única, renovada após 10 min.
+  const CURSOS_TTL = 10 * 60 * 1000;
   function cursosDe(plat) {
-    return vivo(`curso:${plat}`, (emitir, erro) => {
-      const r = ref(`uniadmin/${plat}/trainingData`);
-      const cb = (snap) => emitir(cursosMap(plat, snap.val()));
-      r.on('value', cb, erro);
-      return () => r.off('value', cb);
+    const chave = `curso:${plat}`;
+    return vivo(chave, (emitir, erro) => {
+      ref(`uniadmin/${plat}/trainingData`).get().then((snap) => emitir(cursosMap(plat, snap.val())), erro);
+      const t = setTimeout(() => { if (vincVivo[chave]?.parar === parar) delete vincVivo[chave]; }, CURSOS_TTL);
+      const parar = () => clearTimeout(t);
+      return parar;
     });
   }
   const VINC_MAX = 12;
@@ -4150,7 +4154,8 @@
 
   // ---------- backups (js/backup.js) ----------
   const fecharModulosOcultos = () => [...guardados].filter(([, g]) => g.el.hidden).forEach(([u, g]) => { g.el.remove(); guardados.delete(u); });
-  const admBackups = (el) => window.LamicBackup.tela(el, { S, cfg, $, $$, esc, ler, auditar, toast, traduz, dataBR, fecharModulosOcultos });
+  const admBackups = (el) => window.LamicBackup.tela(el, { S, cfg, $, $$, esc, ler, auditar, toast, traduz, dataBR, fecharModulosOcultos,
+    criarContaAuth, senhaForte, regrasSenha: REGRAS_SENHA.map(([rot]) => rot) });
 
   // ---------- PWA ----------
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('service-worker.js').catch(() => {});
