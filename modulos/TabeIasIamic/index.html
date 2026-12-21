@@ -364,6 +364,7 @@
   <!-- Firebase (compat) — mesmo banco do COMERCIAL LAMIC e do L2L -->
   <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
+  <script src="../../js/comercial-cache.js?v=20261218"></script>
 
   <script>
     // ═══════════════════════════════════════════════════════════════
@@ -641,8 +642,13 @@
       .map(([id, t]) => ({ id, ...t })).sort((a, b) => (a.ordem ?? 99) - (b.ordem ?? 99) || String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
     const nomeTabela = id => id === 'particular' ? 'Particular' : BANCO.tabelas?.[id]?.nome || 'Tabela';
 
-    async function carregarBanco() {
-      const [exames, catalogo, tabelas] = await Promise.all([DB.ler('exames'), DB.ler('catalogo'), DB.ler('tabelas')]);
+    // exames/catalogo/tabelas: cópia no navegador validada pelo carimbo do Comercial (js/comercial-cache.js).
+    // Sem o helper ou sem carimbo, lê do banco como antes.
+    const lerComercial = (nos, forcar) => window.ComercialCache
+      ? ComercialCache.ler(DB.ler, nos, { forcar }).then(r => nos.map(n => r.valores[n]))
+      : Promise.all(nos.map(n => DB.ler(n)));
+    async function carregarBanco(forcar) {
+      const [exames, catalogo, tabelas] = await lerComercial(['exames', 'catalogo', 'tabelas'], forcar);
       BANCO = { exames: exames || {}, catalogo: catalogo || {}, tabelas: tabelas || {} };
       DADOS.em = new Date();
     }
@@ -678,7 +684,7 @@
 
     async function atualizar(b) {
       b.disabled = true; b.querySelector('i').classList.add('fa-spin');
-      try { await carregarBanco(); montarTabela(TAB); desenharTela(); toast('Tabelas atualizadas'); }
+      try { await carregarBanco(true); montarTabela(TAB); desenharTela(); toast('Tabelas atualizadas'); }
       catch (e) {
         console.error(e);
         b.disabled = false; b.querySelector('i').classList.remove('fa-spin');

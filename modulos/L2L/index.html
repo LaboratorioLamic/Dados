@@ -366,6 +366,7 @@
   <!-- Firebase (compat) — mesmo banco do COMERCIAL LAMIC -->
   <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
+  <script src="../../js/comercial-cache.js?v=20261218"></script>
 
   <script>
     // ═══════════════════════════════════════════════════════════════
@@ -822,11 +823,36 @@
       return _vivo[caminho].p.then(() => _vivo[caminho] ? _vivo[caminho].v : null);
     }
 
+    // Modo carimbo: com comercial/_versoes publicado pelo Comercial, ouve só o carimbo (poucos bytes)
+    // e usa a cópia do navegador (js/comercial-cache.js), baixando só o nó que mudou. Sem os três
+    // carimbos (regra não publicada / Comercial antigo), segue com os listeners vivos de sempre.
+    const GRANDES = ['exames', 'catalogo', 'tabelas'];
+    let _modoCarimbo = null, _ouvindoCarimbo = false;
+    async function usarCarimbo() {
+      if (_modoCarimbo !== null) return _modoCarimbo;
+      let v = null;
+      try { v = window.ComercialCache ? await DB.ler('_versoes') : null; } catch (e) { v = null; }
+      _modoCarimbo = !!(v && GRANDES.every(n => v[n] != null));
+      if (_modoCarimbo && !_ouvindoCarimbo) {
+        _ouvindoCarimbo = true;
+        let primeira = true;
+        _r('_versoes').on('value', () => { if (primeira) { primeira = false; return; } recarregarTempoReal(); }, () => {});
+      }
+      return _modoCarimbo;
+    }
+    async function lerGrandes() {
+      if (await usarCarimbo()) {
+        const r = await ComercialCache.ler(DB.ler, GRANDES);
+        return GRANDES.map(n => r.valores[n]);
+      }
+      return Promise.all(GRANDES.map(n => lerVivo(n)));
+    }
+
     async function carregarDados(id) {
       const a = ACESSOS[id];
       if (!a) throw erroL2L('Acesso não encontrado. Fale com o Laboratório LAMIC.');
-      const pExames = lerVivo('exames'), pCatalogo = lerVivo('catalogo');
-      pExames.catch(() => {}); pCatalogo.catch(() => {});
+      const pGrandes = lerGrandes();
+      pGrandes.catch(() => {});
       // 'lamic' não tem cadastro de laboratório; acesso interno usa a tabela base escolhida no Comercial
       let lab = null, tabelaId = a.tabelaId || null;
       if (id !== 'lamic') {
@@ -834,13 +860,13 @@
         if (!lab || lab.ativo === false) throw erroL2L('Laboratório inativo. Fale com o Laboratório LAMIC.');
         tabelaId = (a.interno && a.tabelaId) || lab.tabelaId || null;
       }
-      const tabelas = (await lerVivo('tabelas')) || {};   // ~116 KB, ouvido inteiro (antes: uma tabela + o nó todo de novo no tempo real)
+      const [exames, catalogo, tabelasV] = await pGrandes;
+      const tabelas = tabelasV || {};
       let tabela = tabelaId ? tabelas[tabelaId] || null : null;
       if (!tabela) {      // sem tabela definida: a tabela ativa de laboratórios apoiados
         const todas = Object.values(tabelas).filter(t => t && t.tipo === 'lab');
         tabela = todas.sort((x, y) => (y.ativa !== false) - (x.ativa !== false) || (x.ordem ?? 99) - (y.ordem ?? 99))[0] || null;
       }
-      const [exames, catalogo] = await Promise.all([pExames, pCatalogo]);
       const pTab = tabela?.precos || {}, pLab = a.interno ? {} : lab?.precos || {};   // interno: só a tabela base
       // valor diferenciado do laboratório vale no lugar do valor da tabela
       DADOS.linhas = [...new Set([...Object.keys(pTab), ...Object.keys(pLab)])].map(k => {

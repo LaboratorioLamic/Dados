@@ -432,6 +432,7 @@
   <!-- Firebase (compat) — mesmo banco do COMERCIAL LAMIC e do L2L -->
   <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
+  <script src="../../js/comercial-cache.js?v=20261218"></script>
 
   <script>
     // ═══════════════════════════════════════════════════════════════
@@ -651,8 +652,13 @@
     function lerGuardado() { try { const g = JSON.parse(localStorage.getItem(CHAVE) || 'null'); if (g && g.itens) C = { concorrente: '', cols: null, ...g }; } catch (e) {} }
 
     // ── Banco ─────────────────────────────────────────────────────
+    // exames/catalogo/tabelas: cópia no navegador validada pelo carimbo do Comercial (js/comercial-cache.js).
+    // Sem o helper ou sem carimbo, lê do banco como antes.
+    const lerComercial = (nos, forcar) => window.ComercialCache
+      ? ComercialCache.ler(DB.ler, nos, { forcar }).then(r => nos.map(n => r.valores[n]))
+      : Promise.all(nos.map(n => DB.ler(n)));
     async function carregar() {
-      const [exames, catalogo, tabelas] = await Promise.all([DB.ler('exames'), DB.ler('catalogo'), DB.ler('tabelas')]);
+      const [exames, catalogo, tabelas] = await lerComercial(['exames', 'catalogo', 'tabelas']);
       BANCO = { exames: exames || {}, catalogo: catalogo || {}, tabelas: tabelas || {} };
       LINHAS = {};
       Object.entries(BANCO.exames).forEach(([k, e]) => {

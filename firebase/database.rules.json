@@ -327,6 +327,9 @@
       "exames": {
         ".read": true
       },
+      "_versoes": {
+        ".read": true
+      },
       "catalogo": {
         ".read": true
       },

@@ -141,12 +141,22 @@ function renderStats(card, summary) {
     }
 }
 
+// Os indicadores são só contagens: o resumo fica no navegador por 6 h, em vez de baixar o
+// trainingData inteiro das três plataformas (~600 KB) a cada abertura da página inicial.
+const STATS_TTL = 6 * 60 * 60 * 1000;
 async function loadStats(platform, card) {
+    const ck = `uniHome:${platform.slug}`;
+    try {
+        const c = JSON.parse(localStorage.getItem(ck) || 'null');
+        if (c && c.summary && Date.now() - c.ts < STATS_TTL) { renderStats(card, c.summary); return; }
+    } catch (_) {}
     try {
         const U = window.UniAdmin;
         await U.StudentAuth?.ready;
         const snap = await U.db.ref(`/${U.dbRoot}/${platform.slug}/trainingData`).once('value');
-        renderStats(card, summarize(snap.val()));
+        const summary = summarize(snap.val());
+        try { localStorage.setItem(ck, JSON.stringify({ ts: Date.now(), summary })); } catch (_) {}
+        renderStats(card, summary);
     } catch (error) {
         console.error(`Erro ao carregar indicadores de ${platform.category}:`, error);
         for (const stat of STATS) {

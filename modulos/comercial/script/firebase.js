@@ -41,12 +41,46 @@ const lerDados = async caminho => (await _db.ref(caminho).get()).val();
 // No treinamento (modo simulação) não grava nada de verdade.
 const gravarAcessoDados = (login, valor) => window.SIM?.ativo || (typeof SIM !== 'undefined' && SIM.ativo) ? Promise.resolve() : _db.ref(`comercial_acesso/${login}`).set(valor ? true : null);
 
+// Carimbo de versão (comercial/_versoes/{nó}) gravado na MESMA operação atômica de toda alteração
+// em exames/catalogo/tabelas/laboratorios. Tabelas de Preço, Comparar Orçamentos, Proposta e L2L
+// guardam esses nós no navegador (js/comercial-cache.js) e só baixam de novo quando o carimbo muda.
+// Quem pode gravar esses nós pode gravar _versoes (mesma regra comercial/.write).
+const _VERSIONADOS = ['exames', 'catalogo', 'tabelas', 'laboratorios'];
+const _limpo = c => String(c ?? '').replace(/^\/+|\/+$/g, '');
+const _segmento = c => _limpo(c).split('/')[0];
+function _carimbos(caminhos) {
+  const out = {};
+  caminhos.forEach(c => {
+    const seg = _segmento(c);
+    if (_VERSIONADOS.includes(seg)) out[`_versoes/${seg}`] = firebase.database.ServerValue.TIMESTAMP;
+  });
+  return out;
+}
 const DB = {
   ref:    caminho => _r(caminho),
   ler:    async caminho => (await _r(caminho).get()).val(),
-  gravar: (caminho, valor) => _r(caminho).set(valor),
-  mesclar:(caminho, valor) => _r(caminho).update(valor),
-  remover: caminho => _r(caminho).remove(),
+  // update() multi-caminho na raiz do Comercial com o caminho completo = set() daquele caminho
+  gravar: (caminho, valor) => {
+    const c = _limpo(caminho), carimbo = c ? _carimbos([c]) : {};
+    if (!Object.keys(carimbo).length) return _r(caminho).set(valor);
+    return _r('').update({ [c]: valor, ...carimbo });
+  },
+  mesclar:(caminho, valor) => {
+    const c = _limpo(caminho);
+    const chaves = Object.keys(valor || {});
+    // update em um nó versionado (ou na raiz com chaves de nós versionados): carimba na mesma operação
+    const completos = c ? chaves.map(k => `${c}/${_limpo(k)}`) : chaves.map(_limpo);
+    const carimbo = chaves.length ? _carimbos(completos) : {};
+    if (!Object.keys(carimbo).length) return _r(caminho).update(valor);
+    const upd = {};
+    chaves.forEach((k, i) => { upd[completos[i]] = valor[k]; });
+    return _r('').update({ ...upd, ...carimbo });
+  },
+  remover: caminho => {
+    const c = _limpo(caminho), carimbo = c ? _carimbos([c]) : {};
+    if (!Object.keys(carimbo).length) return _r(caminho).remove();
+    return _r('').update({ [c]: null, ...carimbo });
+  },
   novaChave: caminho => _r(caminho).push().key,
   // Escuta contínua; devolve função para cancelar
   ouvir(caminho, cb) {

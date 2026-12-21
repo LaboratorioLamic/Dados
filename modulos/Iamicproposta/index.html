@@ -433,6 +433,7 @@
   <!-- Firebase (compat) — mesmo banco do COMERCIAL LAMIC e do L2L -->
   <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
+  <script src="../../js/comercial-cache.js?v=20261218"></script>
   <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.31/jspdf.plugin.autotable.min.js"></script>
@@ -756,7 +757,12 @@ Laboratório LAMIC`;
     async function carregar() {
       const caminhos = { exames: 'exames', catalogo: 'catalogo', tabelas: 'tabelas', setores: 'setores', reagentes: 'reagentes',
         insumosCQ: 'insumosCQ', apoios: 'apoios', custosFixos: 'config/custosFixos', parametros: 'config/parametros' };
-      const vals = await Promise.all(Object.values(caminhos).map(c => DB.ler(c)));
+      // exames/catalogo/tabelas (~3,5 MB) pelo cache validado por carimbo; o resto direto do banco
+      const grandes = ['exames', 'catalogo', 'tabelas'];
+      // carimbo lido direto: falha nele não pode entrar em SEM_ACESSO (aviso de permissão na tela)
+      const lerNo = c => c === '_versoes' ? _r(c).get().then(x => x.val()) : DB.ler(c);
+      const cache = window.ComercialCache ? (await ComercialCache.ler(lerNo, grandes)).valores : null;
+      const vals = await Promise.all(Object.values(caminhos).map(c => cache && grandes.includes(c) ? cache[c] : DB.ler(c)));
       Object.keys(caminhos).forEach((n, i) => { BANCO[n] = vals[i] ?? (n === 'parametros' ? null : {}); });
       const t = await DB.ler('config/propostaTexto');
       if (t) TEXTO = t;
