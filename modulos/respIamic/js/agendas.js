@@ -101,14 +101,14 @@ const AGENDAS = {
         lsKey: 'coletaDomiciliarLamicData',
 
         dias: [0, 1, 2, 3, 4, 5, 6],
-        // Seg–sex: 06:00–12:00 e 13:00–17:00 · Sáb–dom: 06:00–11:00
-        janela: { 0: [[360, 660]], 6: [[360, 660]], default: [[360, 720], [780, 1020]] },
+        // Seg–sáb: 06:00–12:00 e 13:00–17:00 · Domingo: 06:00–11:00
+        janela: { 0: [[360, 660]], default: [[360, 720], [780, 1020]] },
         slotMin: 60,                        // 60 min entre um paciente e outro
         slotUnico: true,
         limiteSlot: 3,                      // até 3 agendas por horário, mesmo que repitam endereço
         limiteSlotExcedivel: 1,             // 4º endereço permitido mediante confirmação com a equipe de coleta
         agrupaPorEndereco: false,           // cada agendamento consome uma vaga, mesmo endereço não faz carona
-        limiteDia: 'slots',                 // 9 seg–sex, 5 no sáb/dom
+        limiteDia: 'slots',                 // 9 seg–sáb, 5 no domingo
         semana: { startHour: 6, endHour: 17 },
 
         duracao: { tipo: 'fixa', fixaMin: 60 },
