@@ -91,12 +91,48 @@ const CAMINHOS = {
 const _ouvintes = [];
 const aoAtualizar = fn => _ouvintes.push(fn);
 
+// Nós grandes com carimbo em comercial/_versoes (exames ~900 KB, catalogo ~2,5 MB, tabelas,
+// laboratorios): ao abrir, usa a cópia guardada no navegador (js/comercial-cache.js) se o
+// carimbo que o SERVIDOR devolve agora for igual ao dela. No primeiro carimbo diferente
+// (alteração de qualquer usuário, inclusive a própria) passa à escuta normal do nó, que
+// segue recebendo só as diferenças até o fim da sessão. Pior caso = custo de antes.
+// Sem carimbo, sem IndexedDB ou cópia com mais de 24 h → escuta normal, como sempre.
+// Não altera nenhuma gravação.
+const _simAtivo = () => typeof SIM !== 'undefined' && !!SIM.ativo;
+const _NOS_COM_CACHE = ['exames', 'tabelas', 'laboratorios', 'catalogo'];
+function ouvirComCache(caminho, cb) {
+  const C = window.ComercialCache;
+  if (!C || !C.guardado || !_NOS_COM_CACHE.includes(caminho)) return DB.ouvir(caminho, cb);
+  let vivo = false, primeira = true, cancelarVersao = null;
+  const irVivo = versao => {
+    if (vivo) return;
+    vivo = true;
+    if (cancelarVersao) { try { cancelarVersao(); } catch (e) {} }
+    let guardou = false;
+    DB.ouvir(caminho, valor => {
+      // versão lida ANTES do nó: o que fica guardado é igual ou mais novo que ela
+      if (!guardou && versao != null && valor != null && !_simAtivo()) { guardou = true; C.guardar(caminho, { v: versao, em: Date.now(), dados: valor }); }
+      cb(valor);
+    });
+  };
+  cancelarVersao = DB.ouvir(`_versoes/${caminho}`, async versao => {
+    if (vivo) return;
+    if (!primeira || versao == null) return irVivo(versao);
+    primeira = false;
+    const c = await C.guardado(caminho);
+    if (vivo) return;
+    if (c && c.v === versao && Date.now() - c.em < C.VALIDADE) {
+      cb(typeof simSobrepor === 'function' && _simAtivo() ? simSobrepor(caminho, c.dados) : c.dados);
+    } else irVivo(versao);
+  });
+}
+
 // Escuta todos os caminhos; resolve quando cada um respondeu ao menos uma vez
 function sincronizarEstado() {
   return new Promise(resolve => {
     const faltam = new Set(Object.keys(CAMINHOS));
     Object.entries(CAMINHOS).forEach(([chave, caminho]) => {
-      DB.ouvir(caminho, valor => {
+      ouvirComCache(caminho, valor => {
         if (chave === 'permitirCadastro') ESTADO[chave] = valor !== false;
         else if (chave === 'parametros') ESTADO[chave] = valor;
         else ESTADO[chave] = valor || {};
@@ -117,7 +153,7 @@ function garantirCatalogo() {
   if (_catalogoPromessa) return _catalogoPromessa;
   _catalogoPromessa = new Promise(resolve => {
     let primeiro = true;
-    DB.ouvir('catalogo', v => {
+    ouvirComCache('catalogo', v => {
       ESTADO.catalogo = v || {};
       if (primeiro) { primeiro = false; resolve(); }
       else _ouvintes.forEach(fn => fn('catalogo'));

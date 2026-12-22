@@ -67,5 +67,7 @@
     return { valores, versoes };
   }
 
-  window.ComercialCache = { ler };
+  // guardado/guardar/VALIDADE: usados pelo próprio Comercial (modulos/comercial/script/estado.js),
+  // que valida a cópia pelo carimbo vindo da escuta de _versoes antes de usá-la.
+  window.ComercialCache = { ler, guardado, guardar, VALIDADE };
 })();
