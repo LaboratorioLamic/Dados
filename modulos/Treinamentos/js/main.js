@@ -3395,13 +3395,17 @@
             };
 
             const finishSubmit = () => {
+                // O botão continua desabilitado até a tela de resultado
+                // substituir o formulário: reabilitá-lo aqui deixava cliques
+                // extras reenviarem a mesma tentativa e somarem várias
+                // reprovações no contador por uma única avaliação.
                 loadingSpinner.style.display = 'none';
-                submitButton.disabled = false;
-                submitButton.style.opacity = '1';
                 // Tentativa concluída e registrada: libera o localStorage. Só
                 // agora, pois falha no envio deve manter o estado para retry.
                 clearQuizAttempt(currentTrainingId, currentThemeId);
-                updateAttemptsCounter().then(attemptsState => showResult(score, attemptsState));
+                updateAttemptsCounter()
+                    .catch(() => ({ locked: false }))
+                    .then(attemptsState => showResult(score, attemptsState));
             };
 
             // Promise.resolve().then(...) para que a checagem de conexão, que
