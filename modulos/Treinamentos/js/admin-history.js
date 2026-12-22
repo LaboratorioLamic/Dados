@@ -1303,7 +1303,11 @@
                 paths: [
                     `/${dbRoot}/results/byUser/${r.userId}/${r.slug}/${r.subjectId}/${r.themeId}`,
                     `/${dbRoot}/results/byCourse/${r.slug}/${r.subjectId}/${r.themeId}/${r.userId}`
-                ]
+                ],
+                // Contador de tentativas (js/attempts.js) do mesmo curso: sem
+                // apagá-lo junto, o aluno fica travado por reprovações cujo
+                // registro já não aparece no histórico.
+                attemptsPath: `/${dbRoot}/attempts/byUser/${r.userId}/${r.slug}/${r.subjectId}/${r.themeId}`
             };
         }
         if (r.imported && r.entryId) {
@@ -1336,6 +1340,7 @@
         try {
             const updates = {};
             target.paths.forEach(path => { updates[path] = null; });
+            if (target.attemptsPath) updates[target.attemptsPath] = null;
             await db.ref().update(updates);
             showWarning('Registro excluído com sucesso.');
             await populateHistory();
