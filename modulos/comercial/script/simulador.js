@@ -117,6 +117,7 @@ function desenharFormReajuste() {
   el.innerHTML = `
     <div class="fg"><span class="f-label">Tabela</span><div id="pop-rjalvo" class="block"></div></div>
     <div class="fg"><span class="f-label">Setor</span><div id="pop-rjsetor" class="block"></div></div>
+    <div class="fg"><span class="f-label">Exames</span><div id="pop-rjprinc" class="block"></div></div>
     <div class="fg"><span class="f-label">Aplicar em</span>
       <div class="seg seg-col"><button class="${rj.escopo === 'todos' ? 'on' : ''}" onclick="rj.escopo='todos';desenharFormReajuste()" title="Todos os exames com preço"><i class="fa-solid fa-list"></i>Todos</button><button class="${rj.escopo === 'abaixo' ? 'on' : ''}" onclick="rj.escopo='abaixo';desenharFormReajuste()" title="Só os exames abaixo de ${cx.pisoTxt}"><i class="fa-solid fa-circle-xmark"></i>Abaixo do ${cx.pisoNome}</button>${tabRjOk(cx, 'm') ? `<button class="${rj.escopo === 'fora' ? 'on' : ''}" onclick="rj.escopo='fora';desenharFormReajuste()" title="Só os exames abaixo da margem configurada na tabela (${cx.base ? textoAlvoParticular() : cx.msugTxt})"><i class="fa-solid fa-bullseye"></i>Fora da margem</button>` : ''}</div></div>
     <div class="fg"><span class="f-label">Arredondamento</span><div id="pop-rjarred" class="block"></div></div>
@@ -141,6 +142,16 @@ function desenharFormReajuste() {
   criarPop('pop-rjsetor', {
     rotulo: 'Setor', titulo: 'Escopo do reajuste', icone: 'fa-bullseye', busca: 'Buscar setor…', limpavel: true, multi: true,
     opcoes: () => opcoesSetorPop('Todos os setores', [{ valor: '__sem', rotulo: 'Sem setor', icone: 'fa-triangle-exclamation', cor: 'var(--amber)' }]),
+    aoMudar: () => { rj.pag = 1; recalcReajuste(); }
+  });
+  criarPop('pop-rjprinc', {
+    rotulo: 'Exames', titulo: 'Quais exames entram', icone: 'fa-flask-vial', limpavel: true,
+    opcoes: () => {
+      const vis = examesVisiveis().filter(e => e.ativo !== false);
+      return [
+        { valor: '', rotulo: 'Todos os exames', icone: 'fa-flask-vial', qtd: vis.length },
+        { valor: 'princ', rotulo: 'Só os principais', icone: 'fa-star', cor: 'var(--amber)', desc: 'Lista da aba Exames › Principais exames', qtd: vis.filter(e => ehPrincipal(e.id)).length }];
+    },
     aoMudar: () => { rj.pag = 1; recalcReajuste(); }
   });
   criarPop('pop-rjarred', {
@@ -243,6 +254,7 @@ function calcularReajuste() {
   const cx = ctxAlvo(rj.alvo);
   _rjSimbolicos = 0;
   _rjLinhas = examesVisiveis().filter(e => e.ativo !== false)
+    .filter(e => valorPop('pop-rjprinc') !== 'princ' || ehPrincipal(e.id))
     .filter(e => passaPop('pop-rjsetor', ESTADO.setores[e.setorId] ? e.setorId : '__sem'))
     .map(e => {
       const atual = cx.salvo(e.id);
@@ -375,7 +387,7 @@ async function levarReajuste(enviar) {
   const alt = _rjLinhas.filter(x => x.alt);
   if (!alt.length) return toast('Nenhum preço muda com essa regra', 'erro');
   const nMan = alt.filter(x => x.man).length;
-  const T = TIPOS_REAJUSTE[rj.tipo], origem = (nMan ? `${nMan} valor(es) manual(is) + ` : '') + (rj.tipo === 'pct' ? `${rj.p > 0 ? '+' : ''}${num(rj.p, 1)}%` : rj.tipo === 'marg' ? (rj.mtab ? 'margem da tabela' : rj.mfx ? `margem escalonada ${rj.mfx.map(f => num(f.v, 1) + '%').join('/')}` : `margem ${num(rj.m, 1)}%`) : rj.tipo === 'desc' ? (rj.dtab ? 'desconto da tabela' : rj.dfx ? `desconto escalonado ${rj.dfx.map(f => num(f.v, 1) + '%').join('/')}` : `desconto ${num(rj.d, 1)}%`) : T.nome.toLowerCase());
+  const T = TIPOS_REAJUSTE[rj.tipo], origem = (nMan ? `${nMan} valor(es) manual(is) + ` : '') + (rj.tipo === 'pct' ? `${rj.p > 0 ? '+' : ''}${num(rj.p, 1)}%` : rj.tipo === 'marg' ? (rj.mtab ? 'margem da tabela' : rj.mfx ? `margem escalonada ${rj.mfx.map(f => num(f.v, 1) + '%').join('/')}` : `margem ${num(rj.m, 1)}%`) : rj.tipo === 'desc' ? (rj.dtab ? 'desconto da tabela' : rj.dfx ? `desconto escalonado ${rj.dfx.map(f => num(f.v, 1) + '%').join('/')}` : `desconto ${num(rj.d, 1)}%`) : T.nome.toLowerCase()) + (valorPop('pop-rjprinc') === 'princ' ? ', só principais exames' : '');
   const ok = await levarAoRascunho(rj.alvo, Object.fromEntries(alt.map(x => [x.k, x.novo])), origem);
   if (!ok) return;
   irParaGrade(rj.alvo);

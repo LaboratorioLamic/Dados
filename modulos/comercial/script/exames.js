@@ -3,6 +3,7 @@
 // ═══════════════════════════════════════════════════════════════
 
 const EX_POR_PAG = 50;
+// inativos: aba da lista: false = Ativos, true = Inativos, 'principais' = Principais exames (ativos e inativos)
 const exF = { q: '', status: '', pag: 1, ordem: 'mn', dir: 1, inativos: false };
 
 const tagSetor = id => {
@@ -27,6 +28,8 @@ const iconesExame = e =>
   (e.foraDoSistema ? ' <i class="fa-solid fa-plug-circle-xmark flag" style="color:var(--text-muted)" title="Fora do sistema"></i>' : '') +
   (emRascExame(e.id) ? ' <i class="fa-solid fa-pen-to-square flag" style="color:var(--cyan)" title="Preço no seu rascunho, ainda não enviado"></i>' : '');
 
+const naAbaExames = e => exF.inativos === 'principais' ? ehPrincipal(e.id) : exF.inativos ? e.ativo === false : e.ativo !== false;
+
 function opcoesSetorPop(rotuloTodos, extras = [], contar = null) {
   const n = id => contar ? contar(id) : null;
   return [
@@ -41,10 +44,11 @@ function renderExames() {
   const el = document.getElementById('s-exames');
   el.innerHTML = `
     <div class="h-row"><div><h2>Exames</h2><p>Clique em um exame para ver a composição do preço</p></div>
-      <div style="display:flex;gap:8px">${pode('exames', 'editar') ? `<button class="btn" onclick="abrirImportExames()"><i class="fa-solid fa-file-csv"></i>Importar CSV</button>` : ''}${pode('exames', 'editar') || pode('tabelas', 'editar') ? `<button class="btn" id="ex-rasc" onclick="abrirRascunhoExames()" title="Rascunho de exames"><i class="fa-solid fa-pen-to-square"></i>Rascunho<b class="gx-n" id="ex-rasc-n" hidden></b></button>` : ''}${pode('tabelas') ? `<button class="btn" onclick="tabAba='propostas';irPara('tabelas')"><i class="fa-solid fa-stamp"></i>Propostas</button>` : ''}${pode('exames', 'criar') ? `<button class="btn pri" onclick="abrirDadosExame()"><i class="fa-solid fa-plus"></i>Novo exame</button>` : ''}</div></div>
+      <div style="display:flex;gap:8px">${!pode('exames', 'editar') ? '' : exF.inativos === 'principais' ? `<button class="btn" onclick="abrirImportPrincipais()"><i class="fa-solid fa-file-excel"></i>Importar principais</button>` : `<button class="btn" onclick="abrirImportExames()"><i class="fa-solid fa-file-csv"></i>Importar CSV</button>`}${pode('exames', 'editar') || pode('tabelas', 'editar') ? `<button class="btn" id="ex-rasc" onclick="abrirRascunhoExames()" title="Rascunho de exames"><i class="fa-solid fa-pen-to-square"></i>Rascunho<b class="gx-n" id="ex-rasc-n" hidden></b></button>` : ''}${pode('tabelas') ? `<button class="btn" onclick="tabAba='propostas';irPara('tabelas')"><i class="fa-solid fa-stamp"></i>Propostas</button>` : ''}${pode('exames', 'criar') ? `<button class="btn pri" onclick="abrirDadosExame()"><i class="fa-solid fa-plus"></i>Novo exame</button>` : ''}</div></div>
     <div class="subnav" data-grupo="exst">
       <button data-p="ativos" class="${exF.inativos ? '' : 'on'}"><i class="fa-solid fa-play"></i>Ativos<span class="n-sub neutro" id="ex-n-ativos"></span></button>
-      <button data-p="inativos" class="${exF.inativos ? 'on' : ''}"><i class="fa-solid fa-pause"></i>Inativos<span class="n-sub neutro" id="ex-n-inativos"></span></button>
+      <button data-p="inativos" class="${exF.inativos === true ? 'on' : ''}"><i class="fa-solid fa-pause"></i>Inativos<span class="n-sub neutro" id="ex-n-inativos"></span></button>
+      <button data-p="principais" class="${exF.inativos === 'principais' ? 'on' : ''}"><i class="fa-solid fa-star"></i>Principais exames<span class="n-sub neutro" id="ex-n-princ"></span></button>
     </div>
     <div class="card">
       <div class="toolbar">
@@ -58,8 +62,8 @@ function renderExames() {
       <div class="foot" id="ex-foot"></div>
     </div>`;
   iniciarSubnav();
-  SUBNAV_GANCHO.exst = p => { exF.inativos = p === 'inativos'; exF.pag = 1; exF.status = ''; renderExames(); };
-  const vis = examesVisiveis().filter(e => exF.inativos ? e.ativo === false : e.ativo !== false);
+  SUBNAV_GANCHO.exst = p => { exF.inativos = p === 'principais' ? p : p === 'inativos'; exF.pag = 1; exF.status = ''; renderExames(); };
+  const vis = examesVisiveis().filter(naAbaExames);
   criarPop('pop-exsetor', {
     rotulo: 'Setor', titulo: 'Filtrar por setor', icone: 'fa-filter', busca: 'Buscar setor…', limpavel: true,
     opcoes: () => opcoesSetorPop('Todos os setores',
@@ -89,7 +93,7 @@ function renderExames() {
 function linhasExames() {
   const fs = valorPop('pop-exsetor'), fo = valorPop('pop-exorigem'), fc = CTRL_EXAME[valorPop('pop-exctrl')]?.f;
   return examesVisiveis()
-    .filter(e => (exF.inativos ? e.ativo === false : e.ativo !== false))
+    .filter(naAbaExames)
     .filter(e => fs === '__sem' ? !ESTADO.setores[e.setorId] : !fs || e.setorId === fs)
     .filter(e => !fo || (fo === 'apoio' ? e.origem === 'apoio' : e.origem !== 'apoio'))
     .filter(e => !fc || fc(e))
@@ -106,6 +110,8 @@ function desenharExames() {
   const nInat = examesVisiveis().filter(e => e.ativo === false).length;
   document.getElementById('ex-n-ativos').textContent = num(examesVisiveis().length - nInat, 0);
   document.getElementById('ex-n-inativos').textContent = num(nInat, 0);
+  const nPrinc = examesVisiveis().filter(e => ehPrincipal(e.id)).length, abaPrinc = exF.inativos === 'principais';
+  document.getElementById('ex-n-princ').textContent = num(nPrinc, 0);
   document.getElementById('ex-chips').innerHTML =
     `<button class="chip ${!exF.status ? 'on' : ''}" onclick="exF.status='';exF.pag=1;desenharExames()"><i class="fa-solid fa-list"></i>Todos <b>${cont['']}</b></button>` +
     ['r', 'a', 'g', 'x', 'p'].filter(k => cont[k] || exF.status === k).map(k => `<button class="chip ${exF.status === k ? 'on' : ''}" onclick="exF.status='${k}';exF.pag=1;desenharExames()"><span class="d" style="background:${STATUS[k].cor}"></span>${STATUS[k].nome} <b>${cont[k] || 0}</b></button>`).join('');
@@ -124,7 +130,7 @@ function desenharExames() {
   document.getElementById('ex-head').innerHTML = `<tr>${th('MN', 'mn')}${th('Descrição', 'desc')}${th('Setor', 'setor')}${th('Custo total', 'custo', 'num')}${th('Sugerido', 'sug', 'num')}${th('Praticado', 'preco', 'num')}${th('Margem', 'margem', 'num')}<th>Status</th>${edita ? '<th></th>' : ''}</tr>`;
   document.getElementById('ex-body').innerHTML = pagina.map(({ e, c }) => `
     <tr class="row" onclick="abrirFicha('${e.id}')">
-      <td class="mn">${esc(e.mn)}${iconesExame(e)}</td>
+      <td class="mn">${esc(e.mn)}${iconesExame(e)}${abaPrinc && e.ativo === false ? ' <span class="badge-s off">inativo</span>' : ''}</td>
       <td class="desc" title="${esc(e.descricao)}">${esc(e.descricao)}</td>
       <td>${tagSetor(e.setorId)}</td>
       <td class="num">${celulaCusto(c)}</td>
@@ -132,8 +138,9 @@ function desenharExames() {
       <td class="num">${e.precoPraticado ? fmt(e.precoPraticado) : '—'}${pendenciasExame(e, c).includes('div') ? ` <i class="fa-solid fa-code-compare flag" style="color:var(--amber)" title="Sistema: ${fmt(e.precoSistema)}"></i>` : ''}</td>
       <td class="num" style="color:${c.status === 'r' ? 'var(--red)' : 'inherit'}">${c.margem != null ? pct(c.margem) : '—'}</td>
       <td>${tagStatus(c.status)}</td>
-      ${edita ? `<td class="acts">${botaoAtivoExame(e)}</td>` : ''}</tr>`).join('')
-    || `<tr><td colspan="9">${Object.keys(ESTADO.exames).length ? vazio(exF.inativos ? 'fa-pause' : 'fa-magnifying-glass', exF.inativos && !nInat ? 'Nenhum exame inativo' : 'Nenhum exame encontrado com esses filtros')
+      ${edita ? `<td class="acts">${botaoPrincipal(e)} ${botaoAtivoExame(e)}</td>` : ''}</tr>`).join('')
+    || `<tr><td colspan="9">${Object.keys(ESTADO.exames).length ? abaPrinc && !nPrinc ? vazio('fa-star', `<b>Nenhum principal exame ainda</b>${edita ? '<br>Importe a planilha com mnemônico e nome do exame, ou marque a estrela na lista de Ativos.' : ''}`)
+      : vazio(exF.inativos === true ? 'fa-pause' : 'fa-magnifying-glass', exF.inativos === true && !nInat ? 'Nenhum exame inativo' : 'Nenhum exame encontrado com esses filtros')
       : vazio('fa-file-import', `<b>Nenhum exame cadastrado</b><br>Faça a migração da planilha em <a href="#" onclick="irPara('importar');return false">Importar / Exportar</a>.`)}</td></tr>`;
   document.getElementById('ex-foot').innerHTML = paginacao(linhas.length, exF.pag, EX_POR_PAG, 'paginaExames');
 }

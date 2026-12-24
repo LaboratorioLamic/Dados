@@ -1,6 +1,6 @@
 # COMERCIAL LAMIC — Tutoriais
 
-Revisão: 11/12/2026 · 30 tutoriais · fonte de verdade: [`script/tutoriais.js`](script/tutoriais.js)
+Revisão: 24/12/2026 · 30 tutoriais · fonte de verdade: [`script/tutoriais.js`](script/tutoriais.js)
 
 > **Regra de manutenção (para pessoas e para o Claude)**
 >
@@ -21,8 +21,8 @@ Revisão: 11/12/2026 · 30 tutoriais · fonte de verdade: [`script/tutoriais.js`
 | 2 | `geral-telas` | Primeiros passos | Tour pelas telas | todos | 16 |
 | 3 | `geral-notificacoes` | Primeiros passos | Notificações (sino) | tabelas:ver ou exames:ver | 15 |
 | 4 | `inicio-painel` | Início | Lendo o painel inicial | todos | 8 |
-| 5 | `exames-buscar` | Exames | Buscar e filtrar exames | exames:ver | 10 |
-| 6 | `exames-ficha` | Exames | Ficha do exame | exames:ver | 15 |
+| 5 | `exames-buscar` | Exames | Buscar e filtrar exames | exames:ver | 13 |
+| 6 | `exames-ficha` | Exames | Ficha do exame | exames:ver | 17 |
 | 7 | `exames-alterar-preco` | Exames | Alterar preço e enviar para aprovação | exames:editar | 11 |
 | 8 | `exames-novo` | Exames | Cadastrar novo exame | exames:criar | 19 |
 | 9 | `exames-rascunho` | Exames | Rascunho de exames | exames:ver ou tabelas:ver | 14 |
@@ -35,7 +35,7 @@ Revisão: 11/12/2026 · 30 tutoriais · fonte de verdade: [`script/tutoriais.js`
 | 16 | `tabelas-historico` | Tabelas de Preço | Histórico de propostas | tabelas:ver | 8 |
 | 17 | `tabelas-hierarquia` | Tabelas de Preço | Hierarquia de valor | tabelas:ver | 5 |
 | 18 | `tabelas-labs-conv` | Tabelas de Preço | Laboratórios apoiados e conveniados | tabelas:criar | 10 |
-| 19 | `simulador-reajuste` | Simulador | Reajuste de tabela | simulador:ver | 7 |
+| 19 | `simulador-reajuste` | Simulador | Reajuste de tabela | simulador:ver | 8 |
 | 20 | `simulador-comparar` | Simulador | Comparar tabelas | simulador:ver | 13 |
 | 21 | `simulador-lab` | Simulador | Proposta L2L (laboratório) | simulador:criar | 10 |
 | 22 | `simulador-emp` | Simulador | Propostas Empresas | simulador:criar | 15 |
@@ -78,7 +78,7 @@ Revisão: 11/12/2026 · 30 tutoriais · fonte de verdade: [`script/tutoriais.js`
 | 2 | `#nav a[data-s="inicio"]` | clique · condicional | **Início** — Clique em Início. Painel do dia: indicadores de margem, situação dos exames, margem por setor, pendências e últimas alterações. |
 | 3 | `#s-inicio .kpis` | ver · condicional | **Indicadores** — Cada indicador resume um ponto de atenção. Clique em um (fora do treinamento) para ver a lista de exames correspondente. |
 | 4 | `#nav a[data-s="exames"]` | clique · condicional | **Exames** — Clique em Exames. Lista de todos os exames com custo, preço e margem. Clicando em um exame abre a ficha com a composição do preço. |
-| 5 | `#s-exames .subnav` | ver · condicional | **Ativos e inativos** — Exames inativos saem das tabelas, do simulador e dos PDFs, mas continuam guardados aqui. |
+| 5 | `#s-exames .subnav` | ver · condicional | **Ativos, inativos e principais** — Exames inativos saem das tabelas, do simulador e dos PDFs, mas continuam guardados aqui. Principais exames reúne os de maior volume. |
 | 6 | `#nav a[data-s="custos"]` | clique · condicional | **Custos** — Clique em Custos. Base do custo de cada exame. Uma alteração aqui vale para todos os exames que usam aquele custo. |
 | 7 | `#s-custos .subnav` | ver · condicional | **Abas de Custos** — Custos fixos (linear ou rateado por atendimento), Reagentes e insumos e Laboratórios de apoio com seus vínculos. |
 | 8 | `#nav a[data-s="tabelas"]` | clique · condicional | **Tabelas de Preço** — Clique em Tabelas de Preço. Preços de cada tabela. As edições ficam no seu rascunho até serem enviadas para aprovação. |
@@ -137,7 +137,7 @@ Revisão: 11/12/2026 · 30 tutoriais · fonte de verdade: [`script/tutoriais.js`
 ### Buscar e filtrar exames
 
 - **id:** `exames-buscar` · **ícone:** `fa-magnifying-glass` · **permissão:** exames:ver
-- **Objetivo:** Busca, filtros por setor, origem e controle interno, status e ordenação.
+- **Objetivo:** Busca, filtros por setor, origem e controle interno, status, ordenação e principais exames.
 
 | # | Alvo | Ação | Legenda |
 |---|---|---|---|
@@ -150,7 +150,10 @@ Revisão: 11/12/2026 · 30 tutoriais · fonte de verdade: [`script/tutoriais.js`
 | 7 | `#ex-chips` | ver | **Status da margem** — Atalhos por status, com a contagem de cada um. Clique em um para filtrar. |
 | 8 | `#ex-head` | ver | **Ordenar** — Clique no título de uma coluna para ordenar; clique de novo para inverter. |
 | 9 | `#s-exames .subnav` | ver | **Ativos e inativos** — Exames inativos saem das tabelas, do simulador e dos PDFs, mas ficam guardados aqui. |
-| 10 | — (cartão central) | ver | **Pronto!** — Clique em qualquer linha da lista para abrir a ficha do exame. Veja o tutorial Ficha do exame. |
+| 10 | `#ex-body .bt-princ` | ver · condicional | **Marcar como principal** — A estrela inclui o exame nos principais (os de maior volume) ou o retira de lá. |
+| 11 | `#s-exames .subnav [data-p="principais"]` | clique | **Principais exames** — Clique em Principais exames para ver só os exames de maior volume. Essa lista também serve de filtro no Simulador. |
+| 12 | `#s-exames [onclick="abrirImportPrincipais()"]` | ver · condicional | **Importar principais** — Marca vários de uma vez por planilha Excel ou CSV com as colunas Mnemônico e Nome do exame. O exame é localizado pelo mnemônico, e há uma conferência antes de gravar. No treinamento, a importação de arquivos fica bloqueada. |
+| 13 | — (cartão central) | ver | **Pronto!** — Clique em qualquer linha da lista para abrir a ficha do exame. Veja o tutorial Ficha do exame. |
 
 ### Ficha do exame
 
@@ -170,10 +173,12 @@ Revisão: 11/12/2026 · 30 tutoriais · fonte de verdade: [`script/tutoriais.js`
 | 9 | `#fx-casc` | ver | **Cascata de custos** — Custo do teste somado aos custos fixos e adicionais, até o custo total. |
 | 10 | `#fx-casc .switch` → `closest('.casc-r')` | ver · condicional | **Ajuste neste exame** — O lápis define um valor próprio do custo fixo neste exame, a seta volta ao padrão e a chave ativa ou inativa. Em coleta e triagem, a chave acompanha a etapa do exame. Vale ao salvar a ficha. |
 | 11 | `#fx-etapas` | ver | **Etapas do atendimento** — Coleta e triagem só entram no custo se o exame passa por elas. O padrão vem do setor e pode ser ajustado aqui. |
-| 12 | `#fx-abas button:nth-child(5)` | clique | **Aba Histórico** — Clique em Histórico. |
-| 13 | `#fx-hist` | ver | **Histórico** — Todas as alterações do exame, com usuário e data. |
-| 14 | `#gaveta .dr-h .icon-btn` | clique · espera `#gaveta.open` | **Fechar** — Clique no X para fechar a gaveta e voltar à lista. |
-| 15 | — (cartão central) | ver | **Pronto!** — Você já sabe ler a ficha. Para alterar o preço, veja Alterar preço e enviar para aprovação. |
+| 12 | `#fx-abas button:nth-child(3)` | clique | **Aba Controles** — Clique em Controles para ver as marcações do exame. |
+| 13 | `#fx-ctrl .fa-star` → `closest('.casc-r')` | ver | **Principal exame** — Ligue a chave para incluir o exame nos Principais exames (os de maior volume), sem precisar de planilha; desligue para retirar. Só quem edita exames altera, e vale ao Salvar a ficha. |
+| 14 | `#fx-abas button:nth-child(5)` | clique | **Aba Histórico** — Clique em Histórico. |
+| 15 | `#fx-hist` | ver | **Histórico** — Todas as alterações do exame, com usuário e data. |
+| 16 | `#gaveta .dr-h .icon-btn` | clique · espera `#gaveta.open` | **Fechar** — Clique no X para fechar a gaveta e voltar à lista. |
+| 17 | — (cartão central) | ver | **Pronto!** — Você já sabe ler a ficha. Para alterar o preço, veja Alterar preço e enviar para aprovação. |
 
 ### Alterar preço e enviar para aprovação
 
@@ -416,12 +421,13 @@ Revisão: 11/12/2026 · 30 tutoriais · fonte de verdade: [`script/tutoriais.js`
 | # | Alvo | Ação | Legenda |
 |---|---|---|---|
 | 1 | `#pop-rjalvo` | ver | **Tabela** — Escolha a tabela a simular: Particular, outras tabelas, laboratórios ou conveniados. |
-| 2 | `#rj-form .opt-cards` | ver | **Tipo de reajuste** — Percentual, levar ao piso, margem desejada, preço sugerido ou desconto sobre a referência. |
-| 3 | `#rj-p` | digitar (sugestão: "8") · condicional | **Percentual** — Digite o percentual de reajuste. Negativo reduz. |
-| 4 | `#rj-imp` | ver | **Impacto** — Quantos preços mudam, a variação média e o efeito na margem. |
-| 5 | `#rj-body` | ver | **Resultado por exame** — Preço atual e novo de cada exame. Você pode digitar um valor diferente na coluna Novo. |
-| 6 | `#rj-form .sim-acoes` | ver | **Levar adiante** — Leve o resultado ao seu rascunho ou envie direto como proposta. Nenhum preço muda até a aprovação. |
-| 7 | — (cartão central) | ver | **Pronto!** — Simule à vontade: o simulador só altera preços depois de uma proposta aprovada. |
+| 2 | `#pop-rjprinc` | ver | **Quais exames entram** — Escolha Só os principais para simular e reajustar apenas os exames da lista Principais exames (tela Exames). |
+| 3 | `#rj-form .opt-cards` | ver | **Tipo de reajuste** — Percentual, levar ao piso, margem desejada, preço sugerido ou desconto sobre a referência. |
+| 4 | `#rj-p` | digitar (sugestão: "8") · condicional | **Percentual** — Digite o percentual de reajuste. Negativo reduz. |
+| 5 | `#rj-imp` | ver | **Impacto** — Quantos preços mudam, a variação média e o efeito na margem. |
+| 6 | `#rj-body` | ver | **Resultado por exame** — Preço atual e novo de cada exame. Você pode digitar um valor diferente na coluna Novo. |
+| 7 | `#rj-form .sim-acoes` | ver | **Levar adiante** — Leve o resultado ao seu rascunho ou envie direto como proposta. Nenhum preço muda até a aprovação. |
+| 8 | — (cartão central) | ver | **Pronto!** — Simule à vontade: o simulador só altera preços depois de uma proposta aprovada. |
 
 ### Comparar tabelas
 

@@ -23,7 +23,8 @@ function abrirFicha(id, aba = 'valores') {
   if (!e) return;
   _fxId = id; _fxFonte = null; _fxNovoItem = false; _fxEditPreco = false; _fxFixoEd = null; _fxAba = aba; _fxTab = {}; _fxRasc = {}; _fxArred = '0'; _fxVig = _fxVigOrig = ''; _fxVigTab = {}; _fxVigTabOrig = '{}';
   _fxOrig = JSON.parse(JSON.stringify(e));
-  _fx = JSON.parse(JSON.stringify(e));
+  _fxOrig.principal = ehPrincipal(id) || null;   // fica em config/principais, fora do exame (principais.js)
+  _fx = JSON.parse(JSON.stringify(_fxOrig));
   _fx.extras = extrasExame(_fx).map(x => ({ ...x }));
   _fx.justificativa = '';
   const editar = pode('exames', 'editar');
@@ -597,6 +598,7 @@ function desenharControles() {
       : `<div class="casc-r"><div class="lft"><i class="fa-solid fa-handshake" style="color:${e.negociado ? 'var(--green)' : 'inherit'}"></i><div>Valor negociado com o apoio<div class="s">marcação manual (sem vínculo com tabela importada)</div></div></div>${chave(e.negociado, '_fx.negociado=!_fx.negociado;this.classList.toggle(\'on\')', !editar)}</div>`) : ''}
     <div class="casc-r"><div class="lft"><i class="fa-solid fa-rotate" style="color:var(--green)"></i><div>Valor atualizado no sistema<div class="s">automático: marcado quando o valor publicado bate com o sistema do laboratório</div></div></div>${chave(!valorDesatualizado(_fxId), 'atualizarSistemaFicha()', !editar || !valorDesatualizado(_fxId))}</div>
     <div class="casc-r"><div class="lft"><i class="fa-solid fa-plug-circle-xmark"></i><div>Fora do sistema do laboratório<div class="s">mnemônico não existe no catálogo</div></div></div>${chave(e.foraDoSistema, '_fx.foraDoSistema=!_fx.foraDoSistema;this.classList.toggle(\'on\');atualizarFicha()', !editar)}</div>
+    <div class="casc-r"><div class="lft"><i class="fa-solid fa-star" style="color:var(--amber)"></i><div>Principal exame<div class="s">maior volume: entra na lista Principais exames e nos filtros que a usam</div></div></div>${chave(e.principal, '_fx.principal=_fx.principal?null:true;this.classList.toggle(\'on\');atualizarFicha()', !editar)}</div>
   </div>`;
 }
 
@@ -624,7 +626,8 @@ const CAMPOS_FICHA = {
   fixosAjuste: () => 'Custos fixos ajustados neste exame',
   negociado: v => v[1] ? 'Marcado como negociado' : 'Desmarcado como negociado',
   auditar: v => v[1] ? 'Marcado para auditoria' : 'Auditoria concluída',
-  foraDoSistema: v => v[1] ? 'Marcado como fora do sistema' : 'Encontrado no sistema'
+  foraDoSistema: v => v[1] ? 'Marcado como fora do sistema' : 'Encontrado no sistema',
+  principal: v => v[1] ? 'Marcado como principal exame' : 'Retirado dos principais exames'
 };
 
 // modo: undefined (só dados) | 'dados' (só dados, ficha continua aberta com os preços pendentes) | 'rascunho' (preços no rascunho)
@@ -648,16 +651,20 @@ async function salvarFicha(modo) {
   // dados do exame (custos, controles…)
   if (mud.length) {
     const dados = { atualizadoEm: DB.agora(), atualizadoPor: u.nome };
-    mud.forEach(c => { dados[c] = e[c] ?? null; });
+    const mudEx = mud.filter(c => c !== 'principal'), upd = {};
+    mudEx.forEach(c => { dados[c] = e[c] ?? null; });
     if (mud.includes('custoTeste')) dados.custoOrigem = e.custoTeste == null ? null : 'manual';
     if (mud.includes('vinculoApoio') && e.vinculoApoio) dados.negociado = true;
     if (mud.includes('extras')) dados.extras = e.extras.length ? e.extras : null;
     if (mud.includes('etapas')) dados.etapas = e.etapas && Object.keys(e.etapas).length ? e.etapas : null;
-    await DB.mesclar(`${CAMINHOS.exames}/${k}`, dados);
-    await DB.gravar(`historicoExames/${k}/${DB.novaChave('historicoExames')}`, {
+    // só o principal mudou: não grava em exames (evita que todos baixem o cadastro de novo)
+    if (mudEx.length) Object.entries(dados).forEach(([c, v]) => { upd[`${CAMINHOS.exames}/${k}/${c}`] = v; });
+    if (mud.includes('principal')) upd[`${CAMINHOS.principais}/${k}`] = e.principal ? true : null;
+    upd[`historicoExames/${k}/${DB.novaChave('historicoExames')}`] = {
       descricao: mud.map(c => CAMPOS_FICHA[c]([c === 'extras' ? extrasExame(o) : o[c], e[c]])).filter(Boolean).join(' · '),
       usuario: u.nome, usuarioId: u.id, em: DB.agora()
-    });
+    };
+    await DB.mesclar('/', upd);
   }
   if (modo === 'dados') {
     // o salvo passa a ser a base de comparação; preços editados seguem pendentes
@@ -727,7 +734,7 @@ async function excluirExame() {
   const e = ESTADO.exames[_fxId];
   const ok = await confirmar({ titulo: `Excluir ${e.mn}?`, texto: 'O exame sai de todas as tabelas. Para apenas esconder, marque como inativo em "Dados do exame".', botao: 'Excluir', perigo: true });
   if (!ok) return;
-  await DB.remover(`${CAMINHOS.exames}/${_fxId}`);
+  await DB.mesclar('/', { [`${CAMINHOS.exames}/${_fxId}`]: null, [`${CAMINHOS.principais}/${_fxId}`]: null });
   registrar('exames', `Exame ${e.mn} excluído`, { antes: e });
   fecharGaveta();
   toast(`${e.mn} excluído`);

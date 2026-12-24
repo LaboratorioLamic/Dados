@@ -65,8 +65,8 @@ const TUTORIAIS = [
       ...[
         ['inicio', 'Início', 'fa-house', 'Painel do dia: indicadores de margem, situação dos exames, margem por setor, pendências e últimas alterações.', '#s-inicio .kpis', 'Indicadores',
           'Cada indicador resume um ponto de atenção. Clique em um (fora do treinamento) para ver a lista de exames correspondente.'],
-        ['exames', 'Exames', 'fa-flask-vial', 'Lista de todos os exames com custo, preço e margem. Clicando em um exame abre a <b>ficha</b> com a composição do preço.', '#s-exames .subnav', 'Ativos e inativos',
-          'Exames inativos saem das tabelas, do simulador e dos PDFs, mas continuam guardados aqui.'],
+        ['exames', 'Exames', 'fa-flask-vial', 'Lista de todos os exames com custo, preço e margem. Clicando em um exame abre a <b>ficha</b> com a composição do preço.', '#s-exames .subnav', 'Ativos, inativos e principais',
+          'Exames inativos saem das tabelas, do simulador e dos PDFs, mas continuam guardados aqui. <b>Principais exames</b> reúne os de maior volume.'],
         ['custos', 'Custos', 'fa-boxes-stacked', 'Base do custo de cada exame. Uma alteração aqui vale para todos os exames que usam aquele custo.', '#s-custos .subnav', 'Abas de Custos',
           '<b>Custos fixos</b> (linear ou rateado por atendimento), <b>Reagentes e insumos</b> e <b>Laboratórios de apoio</b> com seus vínculos.'],
         ['tabelas', 'Tabelas de Preço', 'fa-table-list', 'Preços de cada tabela. As edições ficam no seu <b>rascunho</b> até serem enviadas para aprovação.', '#s-tabelas .subnav', 'Abas de Tabelas',
@@ -145,7 +145,7 @@ const TUTORIAIS = [
   // ── Exames ──────────────────────────────────────────────────
   {
     id: 'exames-buscar', modulo: 'exames', icone: 'fa-magnifying-glass', requer: [['exames', 'ver']],
-    titulo: 'Buscar e filtrar exames', desc: 'Busca, filtros por setor, origem e controle interno, status e ordenação.',
+    titulo: 'Buscar e filtrar exames', desc: 'Busca, filtros por setor, origem e controle interno, status, ordenação e principais exames.',
     passos: [
       { ...passoMenuTut('exames', 'Abra Exames', 'Clique em <b>Exames</b> no menu.'),
         antes: preparaTut(() => { Object.assign(exF, { q: '', status: '', pag: 1, inativos: false }); if (celularTut()) abrirMenu(); }) },
@@ -165,6 +165,12 @@ const TUTORIAIS = [
         texto: 'Clique no título de uma coluna para ordenar; clique de novo para inverter.' },
       { alvo: '#s-exames .subnav', titulo: 'Ativos e inativos', icone: 'fa-pause', acao: 'ver',
         texto: 'Exames inativos saem das tabelas, do simulador e dos PDFs, mas ficam guardados aqui.' },
+      { alvo: '#ex-body .bt-princ', titulo: 'Marcar como principal', icone: 'fa-star', acao: 'ver', pular: () => !qsTut('#ex-body .bt-princ'),
+        texto: 'A <b>estrela</b> inclui o exame nos principais (os de maior volume) ou o retira de lá.' },
+      { alvo: '#s-exames .subnav [data-p="principais"]', titulo: 'Principais exames', icone: 'fa-star', acao: 'clique',
+        texto: 'Clique em <b>Principais exames</b> para ver só os exames de maior volume. Essa lista também serve de filtro no Simulador.' },
+      { alvo: '#s-exames [onclick="abrirImportPrincipais()"]', titulo: 'Importar principais', icone: 'fa-file-excel', acao: 'ver', pular: () => !qsTut('#s-exames [onclick="abrirImportPrincipais()"]'),
+        texto: 'Marca vários de uma vez por planilha Excel ou CSV com as colunas <b>Mnemônico</b> e <b>Nome do exame</b>. O exame é localizado pelo mnemônico, e há uma conferência antes de gravar. No treinamento, a importação de arquivos fica bloqueada.' },
       fimTut('Clique em qualquer linha da lista para abrir a ficha do exame. Veja o tutorial <b>Ficha do exame</b>.')
     ]
   },
@@ -195,6 +201,10 @@ const TUTORIAIS = [
         texto: 'O <b>lápis</b> define um valor próprio do custo fixo neste exame, a <b>seta</b> volta ao padrão e a <b>chave</b> ativa ou inativa. Em coleta e triagem, a chave acompanha a etapa do exame. Vale ao salvar a ficha.' },
       { alvo: '#fx-etapas', titulo: 'Etapas do atendimento', icone: 'fa-route', acao: 'ver',
         texto: 'Coleta e triagem só entram no custo se o exame passa por elas. O padrão vem do setor e pode ser ajustado aqui.' },
+      { alvo: '#fx-abas button:nth-child(3)', titulo: 'Aba Controles', icone: 'fa-sliders', acao: 'clique',
+        texto: 'Clique em <b>Controles</b> para ver as marcações do exame.' },
+      { alvo: () => qsTut('#fx-ctrl .fa-star')?.closest('.casc-r'), titulo: 'Principal exame', icone: 'fa-star', acao: 'ver',
+        texto: 'Ligue a chave para incluir o exame nos <b>Principais exames</b> (os de maior volume), sem precisar de planilha; desligue para retirar. Só quem edita exames altera, e vale ao <b>Salvar</b> a ficha.' },
       { alvo: '#fx-abas button:nth-child(5)', titulo: 'Aba Histórico', icone: 'fa-clock-rotate-left', acao: 'clique',
         texto: 'Clique em <b>Histórico</b>.' },
       { alvo: '#fx-hist', titulo: 'Histórico', icone: 'fa-list-ul', acao: 'ver',
@@ -547,6 +557,8 @@ const TUTORIAIS = [
       { alvo: '#pop-rjalvo', titulo: 'Tabela', icone: 'fa-table-list', acao: 'ver',
         antes: preparaTut(irTelaTut('simulador', () => { simAba = 'reajuste'; rj.tipo = 'pct'; })),
         texto: 'Escolha a tabela a simular: Particular, outras tabelas, laboratórios ou conveniados.' },
+      { alvo: '#pop-rjprinc', titulo: 'Quais exames entram', icone: 'fa-star', acao: 'ver',
+        texto: 'Escolha <b>Só os principais</b> para simular e reajustar apenas os exames da lista <b>Principais exames</b> (tela Exames).' },
       { alvo: '#rj-form .opt-cards', titulo: 'Tipo de reajuste', icone: 'fa-shapes', acao: 'ver',
         texto: 'Percentual, levar ao piso, margem desejada, preço sugerido ou desconto sobre a referência.' },
       { alvo: '#rj-p', titulo: 'Percentual', icone: 'fa-percent', acao: 'digitar', valor: '8', pular: () => !qsTut('#rj-p'),

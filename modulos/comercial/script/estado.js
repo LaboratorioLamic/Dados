@@ -6,6 +6,7 @@
 //   config/parametros          parâmetros de cálculo
 //   config/custosFixos/{id}    custos fixos (Atendimento, Sistemas…)
 //   setores/{id}               setores com categoria, ícone, cor, etapas
+//   config/principais/{chave}  true = principal exame (maior volume): aba Exames › Principais exames (principais.js)
 //   exames/{chave}             exames (chave = mnemônico com / . # $ [ ] codificados)
 //   historicoExames/{chave}/{id} alterações de cada exame
 //   reagentes/{id}             reagentes e insumos (custo por teste; calId/ctrlId → insumosCQ)
@@ -38,6 +39,7 @@ const ESTADO = {
   custosFixos: {},
   setores: {},
   exames: {},
+  principais: {},
   reagentes: {},
   insumosCQ: {},
   apoios: {},
@@ -66,6 +68,7 @@ const CAMINHOS = {
   custosFixos: 'config/custosFixos',
   setores: 'setores',
   exames: 'exames',
+  principais: 'config/principais',
   reagentes: 'reagentes',
   insumosCQ: 'insumosCQ',
   apoios: 'apoios',
