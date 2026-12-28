@@ -1195,7 +1195,7 @@ async function converterLab() {
 // Exames incluídos um a um pela busca; o volume de exame multiplica o preço (o total é editável).
 // O paciente tem um só atendimento: o custo fixo "Atendimento" (valor fixo, do perfil da tabela) sai de
 // cada exame e é dividido entre os exames com custo, sem multiplicar pelo volume; os demais custos
-// (teste, outros fixos, adicionais) multiplicam pelo volume de exame.
+// (teste, outros fixos, consumíveis) multiplicam pelo volume de exame.
 // itens: { chave: { q: volume de exame, p: preço unitário digitado, t: total digitado } } (ordem de inclusão)
 // pdf: dados do PDF do orçamento (destinatário, textos próprios, opções) ou null
 const pc = { id: null, nome: '', cliente: '', tabelaId: '', base: 'tab', d: 10, itens: {}, pdf: null, sujo: false };

@@ -102,11 +102,11 @@ function analisarPlanilha(texto, sistema = null) {
       ex.precoSistema = s && s.efetua ? s.ch : null;
       if (s && !s.efetua) ex.inativoNoSistema = true;
     }
-    // Serviços (vacinas): a coluna L é o custo de aplicação
+    // Serviços (vacinas): a coluna L é o custo de aplicação (vira consumível ao gravar)
     const coleta = Math.abs(numeroBR(l[COL.coleta]) || 0);
     const padraoColeta = lista(ESTADO.custosFixos).find(f => f.etapa === 'coleta')?.valor;
     if (setor?.categoria === 'servico' && coleta && padraoColeta != null && Math.abs(coleta - padraoColeta) > 0.004)
-      ex.extras = [{ nome: 'Aplicação', valor: Math.round(coleta * 100) / 100 }];
+      ex.aplicacao = Math.round(coleta * 100) / 100;
     Object.keys(ex).forEach(k => (ex[k] === null || ex[k] === undefined) && delete ex[k]);
     exames[chave] = ex;
   });
@@ -120,7 +120,7 @@ function analisarPlanilha(texto, sistema = null) {
     apoio: lst.filter(e => e.origem === 'apoio').length,
     auditar: lst.filter(e => e.auditar).length,
     fora: lst.filter(e => e.foraDoSistema).length,
-    aplicacao: lst.filter(e => e.extras).length,
+    aplicacao: lst.filter(e => e.aplicacao).length,
     comSistema: !!sistema,
     divergentes: lst.filter(e => e.precoSistema != null && e.precoPraticado && Math.abs(e.precoSistema - e.precoPraticado) > 0.004).length,
     inativosSistema: lst.filter(e => e.inativoNoSistema).length,
@@ -133,11 +133,17 @@ function analisarPlanilha(texto, sistema = null) {
 // Grava em lotes; aoProgresso(feitos, total)
 async function gravarExamesEmLote(exames, substituir, aoProgresso) {
   if (substituir) await DB.remover(CAMINHOS.exames);
-  const chaves = Object.keys(exames), LOTE = 300, agora = Date.now(), u = usuarioAtual();
+  const chaves = Object.keys(exames), LOTE = 300, agora = Date.now(), u = usuarioAtual(), novos = {};
+  // aplicação das vacinas: usa (ou cria) o consumível de mesmo nome e valor
+  const prontos = Object.fromEntries(chaves.map(k => {
+    const { aplicacao, ...ex } = exames[k];
+    return [k, aplicacao ? { ...ex, consumiveis: { [consumivelPara('Aplicação', aplicacao, novos)]: 1 } } : ex];
+  }));
+  if (Object.keys(novos).length) await DB.mesclar(CAMINHOS.consumiveis, Object.fromEntries(Object.entries(novos).map(([id, c]) => [id, { ...c, atualizadoEm: agora, atualizadoPor: u.nome }])));
   for (let i = 0; i < chaves.length; i += LOTE) {
     const upd = {};
     chaves.slice(i, i + LOTE).forEach(k => {
-      upd[`${CAMINHOS.exames}/${k}`] = { ...exames[k], criadoEm: agora, atualizadoEm: agora, atualizadoPor: u.nome };
+      upd[`${CAMINHOS.exames}/${k}`] = { ...prontos[k], criadoEm: agora, atualizadoEm: agora, atualizadoPor: u.nome };
     });
     await DB.mesclar('/', upd);
     aoProgresso?.(Math.min(chaves.length, i + LOTE), chaves.length);

@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Bate-papo – Auditoria</title>
+<!--
+  Bate-papo leve (janela flutuante do Dados LAMIC).
+  Carrega SÓ o chat da Auditoria: script/messages.js + a marcação do chat, lida do próprio index.html.
+  Não baixa cards, ocorrências, reuniões etc. (≈2 MB por abertura na Auditoria completa) e não tem
+  saveAll(): as únicas gravações são as do messages.js (messages/… e imgBlobs/…), iguais às da Auditoria.
+  Qualquer situação fora do caminho normal (sem vínculo, sem acesso, erro) cai na Auditoria completa
+  em index.html?modo=chat, que já trata todos esses casos. Detalhes em script/chat-leve.js.
+-->
+<script>if(localStorage.getItem('darkMode')==='true')document.documentElement.classList.add('dark-mode-pre');</script>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
+<script type="module">
+  // Mesma configuração do index.html (banco único applamic, nó auditoria/).
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+  import { getDatabase, ref, get, set, update, onValue, off, goOnline, goOffline, runTransaction } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-database.js";
+  import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
+
+  const firebaseConfig = {
+    apiKey: "AIzaSyD38STN_vG08tlYJBXFtRUWtlcyRexw7Mc",
+    authDomain: "applamic.firebaseapp.com",
+    databaseURL: "https://applamic-default-rtdb.firebaseio.com",
+    projectId: "applamic",
+    storageBucket: "applamic.firebasestorage.app"
+  };
+  const app = initializeApp(firebaseConfig);
+  const database = getDatabase(app);
+  window.firebaseDatabase = database;
+  window.firebaseRef = (db, path) => {
+    const p = String(path || '').replace(/^\/+|\/+$/g, '');
+    if (p.startsWith('.info')) return ref(db, p);
+    return ref(db, p ? 'auditoria/' + p : 'auditoria');
+  };
+  window.firebaseRefRaiz = ref;
+  const auth = getAuth(app);
+  window.dadosUsuario = new Promise(res => { const off = onAuthStateChanged(auth, u => { off(); res(u); }); });
+  window.firebaseIdToken = async () => (auth.currentUser ? auth.currentUser.getIdToken() : null);
+  window.firebaseGet = get;
+  window.firebaseSet = set;
+  window.firebaseUpdate = update;
+  window.firebaseRunTransaction = runTransaction;
+  window.firebaseOnValue = onValue;
+  window.firebaseOff = off;
+  window.firebaseGoOnline = () => goOnline(database);
+  window.firebaseGoOffline = () => goOffline(database);
+</script>
+<link rel="stylesheet" href="css/variables.css">
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/messages.css">
+<style>
+html,body{height:100%;margin:0}
+body{font-family:Inter,system-ui,sans-serif;background:var(--card-bg,#fff)}
+#chatEspera{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;
+  font:600 13px Inter,system-ui,sans-serif;color:#64748b;background:var(--card-bg,#fff);z-index:3000}
+#chatEspera .circ{width:34px;height:34px;border-radius:50%;border:3px solid rgba(37,99,235,.2);border-top-color:#2563eb;animation:chatGira .8s linear infinite}
+@keyframes chatGira{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){#chatEspera .circ{animation-duration:2.4s}}
+#toastContainer{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);display:flex;flex-direction:column;gap:8px;z-index:4000;pointer-events:none}
+.toast-msg{display:flex;align-items:center;gap:8px;padding:10px 14px;border-radius:10px;background:#1e293b;color:#fff;
+  font:500 13px Inter,system-ui,sans-serif;box-shadow:0 8px 20px rgba(0,0,0,.2);transition:opacity .25s}
+.toast-msg.toast-error{background:#b91c1c}.toast-msg.toast-success{background:#15803d}.toast-msg.toast-warning{background:#b45309}
+.toast-msg.toast-hide{opacity:0}
+</style>
+</head>
+<body>
+<div id="chatEspera" role="status" aria-live="polite"><div class="circ"></div><span>Carregando bate-papo</span></div>
+<!-- tela-dados: o portal (js/chat-flutuante.js) a usa para saber que a pessoa não tem acesso -->
+<div id="tela-dados" style="display:none"><b id="tela-dados-titulo"></b><p id="tela-dados-msg"></p></div>
+<div id="chatRaiz"></div>
+<script src="script/chat-leve.js?v=20261224"></script>
+</body>
+</html>

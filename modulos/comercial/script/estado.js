@@ -10,6 +10,7 @@
 //   exames/{chave}             exames (chave = mnemônico com / . # $ [ ] codificados)
 //   historicoExames/{chave}/{id} alterações de cada exame
 //   reagentes/{id}             reagentes e insumos (custo por teste; calId/ctrlId → insumosCQ)
+//   consumiveis/{id}           consumíveis: nome e valor por unidade; exames/{chave}/consumiveis/{id} = quantidade usada (consumiveis.js)
 //   insumosCQ/{id}             calibradores e controles: tipo 'cal'|'ctrl', preço, níveis, rende (usos por embalagem)
 //   apoios/{setorId}/precos/{código|material}  tabela importada do apoio (preço + vigência)
 //   catalogo/{chave}           nome, material, prazo, instrução e anexos do exame (+ checklist de publicação)
@@ -42,6 +43,7 @@ const ESTADO = {
   principais: {},
   reagentes: {},
   insumosCQ: {},
+  consumiveis: {},
   apoios: {},
   tabelas: {},
   laboratorios: {},
@@ -71,6 +73,7 @@ const CAMINHOS = {
   principais: 'config/principais',
   reagentes: 'reagentes',
   insumosCQ: 'insumosCQ',
+  consumiveis: 'consumiveis',
   apoios: 'apoios',
   tabelas: 'tabelas',
   laboratorios: 'laboratorios',

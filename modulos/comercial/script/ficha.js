@@ -1,6 +1,6 @@
 // ═══════════════════════════════════════════════════════════════
 // ficha.js — Ficha do exame (gaveta): composição do preço, custos,
-// etapas, custos adicionais, preço praticado e histórico
+// etapas, consumíveis, preço praticado e histórico
 // ═══════════════════════════════════════════════════════════════
 //
 // A ficha trabalha sobre uma cópia (_fx). Nada é gravado até "Salvar".
@@ -21,7 +21,7 @@ const ABAS_FICHA = [
 function abrirFicha(id, aba = 'valores') {
   const e = ESTADO.exames[id];
   if (!e) return;
-  _fxId = id; _fxFonte = null; _fxNovoItem = false; _fxEditPreco = false; _fxFixoEd = null; _fxAba = aba; _fxTab = {}; _fxRasc = {}; _fxArred = '0'; _fxVig = _fxVigOrig = ''; _fxVigTab = {}; _fxVigTabOrig = '{}';
+  _fxId = id; _fxFonte = null; _fxVerCons = false; _fxNovoItem = false; _fxEditPreco = false; _fxFixoEd = null; _fxAba = aba; _fxTab = {}; _fxRasc = {}; _fxArred = '0'; _fxVig = _fxVigOrig = ''; _fxVigTab = {}; _fxVigTabOrig = '{}';
   _fxOrig = JSON.parse(JSON.stringify(e));
   _fxOrig.principal = ehPrincipal(id) || null;   // fica em config/principais, fora do exame (principais.js)
   _fx = JSON.parse(JSON.stringify(_fxOrig));
@@ -53,7 +53,6 @@ function abrirFicha(id, aba = 'valores') {
       ${pane('custos', `
         <div class="sec-t"><i class="fa-solid fa-vials"></i>Custo do teste</div><div id="fx-custo"></div>
         <div class="sec-t"><i class="fa-solid fa-calculator"></i>Cascata de custos</div><div id="fx-casc"></div>
-        <div class="sec-t"><i class="fa-solid fa-hand-holding-dollar"></i>Custos adicionais</div><div id="fx-extras"></div>
         <div class="sec-t"><i class="fa-solid fa-route"></i>Etapas do atendimento</div><div id="fx-etapas"></div>`)}
       ${pane('controles', `<div class="sec-t"><i class="fa-solid fa-sliders"></i>Controles</div><div id="fx-ctrl"></div>`)}
       ${pane('instrucoes', pode('instrucoes') ? `<div class="sec-t"><i class="fa-solid fa-book-medical"></i>Catálogo e instruções</div><div id="fx-cat"><div class="muted" style="font-size:12px"><i class="fa-solid fa-circle-notch fa-spin"></i> carregando…</div></div>`
@@ -61,7 +60,7 @@ function abrirFicha(id, aba = 'valores') {
       ${pane('historico', `<div class="sec-t"><i class="fa-solid fa-clock-rotate-left"></i>Histórico</div><div id="fx-hist"><div class="muted" style="font-size:12px"><i class="fa-solid fa-circle-notch fa-spin"></i> carregando…</div></div>`)}`,
     rodape: '<div id="fx-rodape" style="display:contents"></div>'
   });
-  desenharCustoTeste(); desenharExtras(); desenharEtapas(); desenharControles();
+  desenharCustoTeste(); desenharEtapas(); desenharControles();
   if (pode('tabelas')) desenharTabelasFicha(id);
   desenharPendentesFicha(id);
   atualizarFicha();
@@ -234,12 +233,12 @@ function mudancasPrecoFicha() {
 
 // Campos de dados (custos, controles…) alterados na ficha
 const _fxIgual = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
-const mudancasDadosFicha = () => !_fx ? [] : Object.keys(CAMPOS_FICHA).filter(c => !_fxIgual(c === 'extras' ? extrasExame(_fxOrig) : _fxOrig[c], _fx[c]));
+const mudancasDadosFicha = () => !_fx ? [] : Object.keys(CAMPOS_FICHA).filter(c => c === 'consumiveis' ? mudancasConsumiveis(_fxOrig[c], _fx[c]).length : !_fxIgual(c === 'extras' ? extrasExame(_fxOrig) : _fxOrig[c], _fx[c]));
 
 // Clique fora, botão de fechar ou Esc: com preço alterado na ficha, pergunta se fecha ou guarda no rascunho
 async function clicarForaGaveta() {
   if (_rgPausa && document.getElementById('cq-nome')) return voltarReagenteInsumo();
-  if (_fxPausa && document.getElementById('rg-nome')) return voltarFichaReagente();
+  if (_fxPausa && (document.getElementById('rg-nome') || document.getElementById('cs-nome'))) return voltarFichaReagente();
   if (!document.getElementById('fx-rodape')) return fecharGaveta();   // outra gaveta (não a ficha)
   const precos = document.getElementById('fx-rodape') &&(pode('exames', 'editar') || pode('tabelas', 'editar')) ? mudancasPrecoFicha() : [];
   if (!rascMudouFicha(precos)) return fecharGaveta();
@@ -310,7 +309,7 @@ function atualizarFicha() {
   document.getElementById('fx-casc').innerHTML = `<div class="casc">
     <div class="casc-r"><div class="lft"><i class="fa-solid ${e.origem === 'apoio' ? 'fa-truck-medical' : 'fa-vials'}"></i><div>Custo do teste<div class="s">${rotuloOrigemCusto(e)}</div></div></div><span class="v">${c.semCusto ? '—' : fmt(c.teste.valor)}</span></div>
     ${c.fx.map(f => linhaFixoFicha(f, n)).join('')}
-    ${c.extras.map(x => `<div class="casc-r"><div class="lft"><i class="fa-solid fa-hand-holding-dollar"></i><div>${esc(x.nome)}<div class="s">custo adicional</div></div></div><span class="v">${fmt(x.valor)}</span></div>`).join('')}
+    ${c.extras.map(x => `<div class="casc-r"><div class="lft"><i class="fa-solid ${x.id ? 'fa-box-open' : 'fa-clock-rotate-left'}"></i><div>${esc(x.nome)}<div class="s">${x.id ? `consumível · ${fmtUnit(x.unit)} por unidade` : 'custo adicional antigo'}</div></div></div><span class="v">${fmt(x.valor)}</span></div>`).join('')}
     <div class="casc-r tot"><div class="lft"><i class="fa-solid fa-equals"></i><div>Custo total</div></div><span class="v">${c.semCusto ? '—' : fmt(c.custo)}</span></div>
     ${preco && !c.semCusto ? `
     <div class="casc-r neg"><div class="lft"><i class="fa-solid fa-landmark"></i><div>Imposto<div class="s">${pct(parametro('imposto'))} sobre o preço</div></div></div><span class="v">− ${fmt(c.imposto)}</span></div>
@@ -404,7 +403,20 @@ function rotuloOrigemCusto(e) {
 const fonteCusto = e => e.vinculoApoio ? 'apoio' : e.reagenteId ? 'reagente' : 'manual';
 const apoioDoExame = e => ESTADO.setores[e.setorId]?.categoria === 'apoio' ? e.setorId : (e.vinculoApoio?.apoioId || null);
 
+// Abas do custo do teste: a origem do custo (manual, reagente, apoio) e os consumíveis usados
+let _fxVerCons = false;
+function desenharAbasCustoTeste() {
+  const el = document.getElementById('fx-custo-abas');
+  if (!el) return;
+  const n = Object.keys(_fx.consumiveis || {}).length + _fx.extras.length;
+  el.innerHTML = `<button class="${_fxVerCons ? '' : 'on'}" onclick="_fxVerCons=false;desenharCustoTeste()"><i class="fa-solid fa-vials"></i>Teste</button>
+    <button class="${_fxVerCons ? 'on' : ''}" data-tut="fx-consumiveis" onclick="_fxVerCons=true;desenharCustoTeste()"><i class="fa-solid fa-box-open"></i>Consumíveis${n ? ` (${n})` : ''}</button>`;
+}
 function desenharCustoTeste() {
+  const alvo = document.getElementById('fx-custo');
+  alvo.innerHTML = '<div class="seg" id="fx-custo-abas" style="margin-bottom:8px"></div><div id="fx-custo-c"></div>';
+  desenharAbasCustoTeste();
+  if (_fxVerCons) return desenharConsumiveisFicha(document.getElementById('fx-custo-c'));
   const e = _fx, editar = pode('exames', 'editar') || pode('custos', 'editar'), fonte = _fxFonte || fonteCusto(e);
   const apoioId = apoioDoExame(e), temTabela = apoioId && Object.values(ESTADO.apoios[apoioId]?.precos || {}).some(p => !p.inativo);
   const fontes = [['manual', 'Manual', 'fa-pen'], ['reagente', 'Reagente', 'fa-vials']];
@@ -449,7 +461,7 @@ function desenharCustoTeste() {
               <button type="button" class="btn sm pri" onclick="criarItemApoioFicha()"><i class="fa-solid fa-link"></i>Cadastrar e vincular</button></div>
           </div></div>`;
   }
-  document.getElementById('fx-custo').innerHTML = `
+  document.getElementById('fx-custo-c').innerHTML = `
     <div class="seg" style="margin-bottom:8px">${fontes.map(([v, t, ic]) => `<button class="${fonte === v ? 'on' : ''}" ${editar ? '' : 'disabled'} onclick="trocarFonteCusto('${v}')"><i class="fa-solid ${ic}"></i>${t}</button>`).join('')}</div>
     <div class="casc">${corpo}</div>`;
   if (fonte === 'reagente') criarPop('pop-fxreag', {
@@ -514,10 +526,13 @@ async function criarItemApoioFicha() {
 // Novo reagente a partir da ficha: a gaveta é uma só, então os elementos da ficha ficam guardados
 // (com o que já foi digitado) e voltam ao salvar ou cancelar o cadastro
 let _fxPausa = null;
-function novoReagenteFicha() {
+function guardarFicha() {
   const nos = id => [...document.getElementById(id).childNodes];
-  const pausa = { sobre: document.getElementById('g-sobre').textContent, titulo: document.getElementById('g-titulo').textContent,
+  return { sobre: document.getElementById('g-sobre').textContent, titulo: document.getElementById('g-titulo').textContent,
     meta: nos('g-meta'), corpo: nos('g-corpo'), rodape: nos('g-rodape'), topo: document.getElementById('g-corpo').scrollTop };
+}
+function novoReagenteFicha() {
+  const pausa = guardarFicha();
   abrirReagente();
   _fxPausa = pausa;
 }
@@ -560,22 +575,6 @@ async function trocarFonteCusto(f) {
   if (f === 'apoio' && !_fx.vinculoApoio) setTimeout(() => document.getElementById('pop-fxapoio') && POPS['pop-fxapoio'] && abrirPop('pop-fxapoio'), 50);
 }
 let _fxFonte = null;
-
-function desenharExtras() {
-  const editar = pode('exames', 'editar');
-  document.getElementById('fx-extras').innerHTML = `<div class="casc">
-    ${_fx.extras.map((x, i) => `<div class="casc-r"><div class="lft"><i class="fa-solid fa-hand-holding-dollar"></i><div>${esc(x.nome)}</div></div>
-      <span class="v">${fmt(x.valor)} ${editar ? `<button class="pop-x" title="Remover" onclick="_fx.extras.splice(${i},1);desenharExtras();atualizarFicha()"><i class="fa-solid fa-xmark"></i></button>` : ''}</span></div>`).join('')}
-    ${editar ? `<div class="casc-r add-extra"><input id="fx-ex-nome" class="mini" placeholder="Ex.: aplicação, conservação…"><input id="fx-ex-val" class="mini v-in" type="number" step="0.01" min="0" placeholder="0,00">
-      <button class="btn sm" onclick="adicionarExtra()"><i class="fa-solid fa-plus"></i>Adicionar</button></div>` : ''}
-    ${!_fx.extras.length && !editar ? '<div class="casc-r muted">Nenhum</div>' : ''}</div>`;
-}
-function adicionarExtra() {
-  const nome = valorCampo('fx-ex-nome').trim(), valor = numCampo('fx-ex-val');
-  if (!nome || !(valor > 0)) return toast('Informe nome e valor do custo', 'erro');
-  _fx.extras.push({ nome, valor: Math.round(valor * 100) / 100 });
-  desenharExtras(); atualizarFicha();
-}
 
 function desenharEtapas() {
   const et = etapasExame(_fx), s = ESTADO.setores[_fx.setorId], editar = pode('exames', 'editar');
@@ -621,7 +620,8 @@ const CAMPOS_FICHA = {
   reagenteId: v => v[1] ? `Reagente: ${ESTADO.reagentes[v[1]]?.nome || '—'}` : 'Reagente desvinculado',
   qtdReagente: v => `Testes por exame ${num(v[0] || 1, 3)} → ${num(v[1] || 1, 3)}`,
   vinculoApoio: v => v[1] ? `Vinculado ao item ${ESTADO.apoios[v[1].apoioId]?.precos?.[v[1].chave]?.codigo || ''} do apoio` : 'Vínculo com o apoio removido',
-  extras: () => 'Custos adicionais alterados',
+  consumiveis: v => textoMudConsumiveis(v[0], v[1]),
+  extras: () => 'Custo adicional antigo retirado',
   etapas: () => 'Etapas do atendimento ajustadas',
   fixosAjuste: () => 'Custos fixos ajustados neste exame',
   negociado: v => v[1] ? 'Marcado como negociado' : 'Desmarcado como negociado',
@@ -652,13 +652,15 @@ async function salvarFicha(modo) {
   if (mud.length) {
     const dados = { atualizadoEm: DB.agora(), atualizadoPor: u.nome };
     const mudEx = mud.filter(c => c !== 'principal'), upd = {};
-    mudEx.forEach(c => { dados[c] = e[c] ?? null; });
+    mudEx.filter(c => c !== 'consumiveis').forEach(c => { dados[c] = e[c] ?? null; });
     if (mud.includes('custoTeste')) dados.custoOrigem = e.custoTeste == null ? null : 'manual';
     if (mud.includes('vinculoApoio') && e.vinculoApoio) dados.negociado = true;
     if (mud.includes('extras')) dados.extras = e.extras.length ? e.extras : null;
     if (mud.includes('etapas')) dados.etapas = e.etapas && Object.keys(e.etapas).length ? e.etapas : null;
     // só o principal mudou: não grava em exames (evita que todos baixem o cadastro de novo)
     if (mudEx.length) Object.entries(dados).forEach(([c, v]) => { upd[`${CAMINHOS.exames}/${k}/${c}`] = v; });
+    // um caminho por consumível: não desfaz o que outro usuário adicionou no mesmo exame
+    if (mud.includes('consumiveis')) mudancasConsumiveis(o.consumiveis, e.consumiveis).forEach(m => { upd[`${CAMINHOS.exames}/${k}/consumiveis/${m.id}`] = m.para; });
     if (mud.includes('principal')) upd[`${CAMINHOS.principais}/${k}`] = e.principal ? true : null;
     upd[`historicoExames/${k}/${DB.novaChave('historicoExames')}`] = {
       descricao: mud.map(c => CAMPOS_FICHA[c]([c === 'extras' ? extrasExame(o) : o[c], e[c]])).filter(Boolean).join(' · '),

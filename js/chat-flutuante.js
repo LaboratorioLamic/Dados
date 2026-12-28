@@ -1,5 +1,6 @@
 /* Bate-papo flutuante — o mesmo chat da Auditoria, numa janela no canto inferior direito do Dados LAMIC.
- * A janela carrega a própria Auditoria em ?modo=chat (só no primeiro clique) e conversa por postMessage.
+ * A janela carrega o bate-papo leve da Auditoria (auditoriaIamic/chat.html, só no primeiro clique) e conversa por postMessage.
+ * Sem vínculo, sem acesso ou com erro, chat.html troca sozinha para a Auditoria completa em ?modo=chat.
  * O contador de não lidas vem de uma leitura direta de auditoria/messages, com a mesma regra do chat.
  * Some dentro dos módulos (a Auditoria já tem o chat dela) e para quem não tem acesso à Auditoria.
  */
@@ -127,7 +128,11 @@
   function carregar() {
     if (iframe) return;
     const win = $('.cf-win', raiz);
-    const u = new URL(link.chat || link.url);
+    // Bate-papo leve (auditoriaIamic/chat.html): só o chat, sem baixar os cards da Auditoria.
+    // Sem vínculo, sem acesso ou com erro, a própria chat.html troca para index.html?modo=chat.
+    const base = new URL(link.chat || link.url);
+    if (!/\/$|\.html?$/i.test(base.pathname)) base.pathname += '/';
+    const u = new URL('chat.html', base);
     u.searchParams.set('modo', 'chat');
     const t = ler().t;
     if (t) u.searchParams.set('t', t);
@@ -159,7 +164,9 @@
       if (tela && tela.style.display === 'flex')
         return semAcesso();
       if (doc.body && doc.body.classList.contains('modo-chat')) return marcarPronto();
-      if (doc.readyState === 'complete' && !doc.querySelector('script[src*="chat-embed"]'))
+      // chat.html carrega o chat-embed depois do 'complete': a checagem vale só para a Auditoria completa
+      const leve = /\/chat\.html$/i.test(cw.location.pathname);
+      if (!leve && doc.readyState === 'complete' && !doc.querySelector('script[src*="chat-embed"]'))
         return falha('A Auditoria publicada ainda não tem o bate-papo. Publique (push) a versão nova da Auditoria.');
       const logado = (() => { try { return !!cw.eval('typeof currentuser !== "undefined" && currentuser'); } catch { return false; } })();
       if (logado && typeof cw.msgOpenDrawer === 'function' && Date.now() - inicio > 8000 && !doc.body.classList.contains('modo-chat'))

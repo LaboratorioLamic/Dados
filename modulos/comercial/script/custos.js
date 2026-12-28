@@ -1,6 +1,6 @@
 // ═══════════════════════════════════════════════════════════════
-// custos.js — Tela Custos: custos fixos (fase 1); reagentes e
-// laboratórios de apoio chegam na fase 3 — COMERCIAL LAMIC
+// custos.js — Tela Custos: custos fixos e abas de reagentes,
+// consumíveis e laboratórios de apoio — COMERCIAL LAMIC
 // ═══════════════════════════════════════════════════════════════
 
 let custosAba = 'fixos';
@@ -11,19 +11,23 @@ function renderCustos() {
   const editar = pode('custos', 'editar'), criar = pode('custos', 'criar');
   const botao = !criar ? '' : custosAba === 'fixos' ? `<button class="btn pri" onclick="abrirCustoFixo()"><i class="fa-solid fa-plus"></i>Novo custo fixo</button>`
     : custosAba === 'reag' ? (reagVista === 'cq' ? `<button class="btn pri" onclick="abrirInsumoCq()"><i class="fa-solid fa-plus"></i>Novo calibrador / controle</button>`
-      : `<button class="btn pri" onclick="abrirReagente()"><i class="fa-solid fa-plus"></i>Novo reagente</button>`) : '';
+      : `<button class="btn pri" onclick="abrirReagente()"><i class="fa-solid fa-plus"></i>Novo reagente</button>`)
+    : custosAba === 'cons' ? '<button class="btn pri" onclick="abrirConsumivel()"><i class="fa-solid fa-plus"></i>Novo consumível</button>' : '';
   el.innerHTML = `
     <div class="h-row"><div><h2>Custos</h2><p>Base do custo de cada exame. Alterações valem para todos os exames.</p></div>${botao}</div>
     <div class="subnav" data-grupo="custos">
       <button data-p="fixos" class="${custosAba === 'fixos' ? 'on' : ''}"><i class="fa-solid fa-hand-holding-medical"></i>Custos fixos</button>
       <button data-p="reag" class="${custosAba === 'reag' ? 'on' : ''}"><i class="fa-solid fa-vials"></i>Reagentes e insumos</button>
+      <button data-p="cons" class="${custosAba === 'cons' ? 'on' : ''}"><i class="fa-solid fa-box-open"></i>Consumíveis</button>
       <button data-p="apoio" class="${custosAba === 'apoio' ? 'on' : ''}"><i class="fa-solid fa-truck-medical"></i>Laboratórios de apoio</button>
     </div>
     <div class="pane ${custosAba === 'fixos' ? 'on' : ''}" id="custos-fixos">${custosAba === 'fixos' ? htmlCustosFixos(editar) : ''}</div>
     <div class="pane ${custosAba === 'reag' ? 'on' : ''}" id="custos-reag">${custosAba === 'reag' ? htmlReagentes() : ''}</div>
+    <div class="pane ${custosAba === 'cons' ? 'on' : ''}" id="custos-cons">${custosAba === 'cons' ? htmlConsumiveis() : ''}</div>
     <div class="pane ${custosAba === 'apoio' ? 'on' : ''}" id="custos-apoio">${custosAba === 'apoio' ? htmlApoios() : ''}</div>`;
   iniciarSubnav();
   if (custosAba === 'reag') desenharReagentes();
+  if (custosAba === 'cons') desenharConsumiveis();
   if (custosAba === 'apoio') popsVinculos();
 }
 
@@ -43,7 +47,7 @@ function htmlCustosFixos(editar) {
       <div class="card kpi"><div class="kpi-l"><span class="ic" style="background:var(--amber-bg);color:var(--amber)"><i class="fa-solid fa-route"></i></span>Dependem de etapa</div><div class="kpi-v">${fmt(cond)}</div><div class="kpi-s">coleta e triagem: só se o exame passa por elas</div></div>
       <div class="card kpi"><div class="kpi-l"><span class="ic" style="background:var(--gray-bg);color:var(--gray)"><i class="fa-solid fa-calculator"></i></span>Total por exame</div><div class="kpi-v">${fmt(total)}</div><div class="kpi-s">exame que passa por todas as etapas</div></div>
     </div>
-    <div class="alert x"><i class="fa-solid fa-route"></i><div><b>Nem todo exame passa por coleta e triagem.</b> Cada setor define as etapas padrão e cada exame pode ajustar. Custos específicos (ex.: aplicação de vacina) serão lançados no próprio exame.</div></div>
+    <div class="alert x"><i class="fa-solid fa-route"></i><div><b>Nem todo exame passa por coleta e triagem.</b> Cada setor define as etapas padrão e cada exame pode ajustar. Materiais usados em exames específicos (ex.: aplicação de vacina) são cadastrados em Consumíveis e adicionados na ficha do exame.</div></div>
     <div class="card"><div class="tbl-wrap"><table>
       <thead><tr><th>Custo</th><th>Cobrança</th><th>Aplica-se a</th><th class="num">Valor</th><th class="num">Por exame</th><th></th></tr></thead>
       <tbody>${fixos.map(f => `<tr>

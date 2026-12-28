@@ -136,7 +136,8 @@ body.chat-outra-aba .chat-dock{display:flex}
             nova.setAttribute('aria-label', 'Nova mensagem');
             lista.appendChild(nova);
         }
-        try { montarAbas(); } catch (e) { console.error('[chat-embed] abas', e); }
+        // Bate-papo leve (chat.html): só Conversas. Reuniões, Notificações e Novos dependem da Auditoria inteira.
+        if (!window.CHAT_LEVE) try { montarAbas(); } catch (e) { console.error('[chat-embed] abas', e); }
         vigiarFoco();
     }
 

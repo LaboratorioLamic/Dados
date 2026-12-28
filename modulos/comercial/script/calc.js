@@ -2,7 +2,7 @@
 // calc.js — Regras de cálculo de custo, margem e preço
 // ═══════════════════════════════════════════════════════════════
 //
-// custoTotal = custoTeste + custos fixos aplicáveis + custos adicionais
+// custoTotal = custoTeste + custos fixos aplicáveis + consumíveis (valor × quantidade)
 // lucro      = preço − custoTotal − imposto        (imposto = preço × %)
 // margem     = lucro ÷ preço
 // sugerido   = ⌈ custoTotal ÷ (1 − imposto − margemAlvo) ⌉
@@ -115,6 +115,12 @@ function custoTesteExame(e) {
 // Pardini: negociado = vinculado à tabela 4114; demais apoios: marcação manual
 const negociadoExame = e => e.vinculoApoio ? true : !!e.negociado;
 
+// Consumíveis do exame: valor do cadastro × quantidade (consumível excluído não entra)
+const consumiveisExame = e => Object.entries(e.consumiveis || {}).map(([id, qtd]) => {
+  const c = ESTADO.consumiveis?.[id];
+  return c && qtd > 0 ? { id, nome: `${c.nome} × ${num(qtd, 3)}`, unit: c.valor || 0, qtd, valor: qtd * (c.valor || 0) } : null;
+}).filter(Boolean);
+// Custos adicionais antigos, ainda não convertidos em consumíveis (consumiveis.js)
 const extrasExame = e => (Array.isArray(e.extras) ? e.extras : Object.values(e.extras || {})).filter(x => x && x.valor > 0);
 const alvoExame = e => ESTADO.setores[e.setorId]?.margemAlvo ?? parametro('margemAlvo');
 
@@ -153,7 +159,7 @@ function precoAlvo(custo, m, passo = 1, tol = ESTADO.particular?.tolerancia || 0
 // tab (opcional): tabela de preço → usa o perfil de custo e as regras de margem dela
 // sem (opcional): custos fixos fora da conta (ver fixosExame)
 function calcular(e, preco = e.precoPraticado, tab = null, sem = null) {
-  const fx = fixosExame(e, tab?.perfil, sem), extras = extrasExame(e);
+  const fx = fixosExame(e, tab?.perfil, sem), extras = [...consumiveisExame(e), ...extrasExame(e)];
   const fixo = fx.filter(f => f.aplica).reduce((s, f) => s + f.v, 0);
   const somaExtras = extras.reduce((s, x) => s + x.valor, 0);
   const imp = parametro('imposto'), ct = custoTesteExame(e), custo = ct ? ct.valor + fixo + somaExtras : null;
