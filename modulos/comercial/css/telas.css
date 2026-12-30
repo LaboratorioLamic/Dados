@@ -922,3 +922,27 @@ tr.vlin.vsel td { background: var(--cyan-light); }
   font: inherit; font-variant-numeric: tabular-nums; padding: 3px 8px; border-radius: 6px; cursor: pointer;
 }
 .gr-cmp-v:hover { background: var(--cyan); color: #fff; border-style: solid; }
+
+/* Atualizar referência do UniLab (janela da tabela de preço) */
+.modal-card.jan.au { max-width: 560px; }
+.au h3 { overflow-wrap: anywhere; }
+.au-carga { display: flex; gap: 10px; align-items: center; justify-content: center; padding: 28px 0; color: var(--text-muted); }
+.au-exp { display: flex; gap: 8px; align-items: baseline; margin-bottom: 12px; font-size: 13px; color: var(--text-secondary); }
+.au-exp i { color: var(--green); }
+.au-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.au-lista { max-height: 240px; overflow-y: auto; margin-top: 8px; }
+.au-sep { margin-top: 14px; }
+.au-pend { margin-top: 8px; border: 1px solid var(--border); border-radius: var(--radius); font-size: 12.5px; }
+.au-pend summary { display: flex; gap: 10px; align-items: center; padding: 9px 12px; cursor: pointer; list-style: none; color: var(--text-secondary); }
+.au-pend summary::-webkit-details-marker { display: none; }
+.au-pend summary:hover { background: var(--bg-soft); }
+.au-pend summary span { flex: 1; }
+.au-pend summary i { color: var(--amber); }
+.au-pend summary b { font-family: "DM Mono", monospace; font-weight: 500; color: var(--text-primary); }
+.au-pend .fx-conf { margin: 0; border-radius: 0 0 var(--radius) var(--radius); max-height: 180px; }
+.au-conf { display: flex; gap: 10px; align-items: center; margin-top: 14px; padding: 12px; border: 1px solid var(--cyan); border-radius: var(--radius); background: var(--cyan-light); font-size: 13px; cursor: pointer; }
+.au-conf input { width: 18px; height: 18px; flex-shrink: 0; accent-color: var(--cyan); cursor: pointer; }
+@media (max-width: 640px) {
+  .au-kpis .imp { padding: 9px; }
+  .au .modal-acoes .btn { flex: 1; justify-content: center; }
+}

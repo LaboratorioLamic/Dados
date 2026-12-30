@@ -343,13 +343,230 @@ function csvUnilab(linhas) {
   return new Blob([bytes], { type: 'text/csv;charset=iso-8859-1' });
 }
 
+// Exames que entram no arquivo do Unilab: usado pela exportação e pela atualização da referência
+const linhasExportUnilab = cx => examesVisiveis().filter(e => cx.salvo(e.id) != null && (cx.base ? e.ativo !== false : true))
+  .map(e => ({ k: e.id, mn: String(e.mn).trim(), preco: cx.salvo(e.id) }));
+
 function exportarTabelaUnilab(alvo) {
   const cx = ctxAlvo(alvo);
-  const linhas = examesVisiveis().filter(e => cx.salvo(e.id) != null && (cx.base ? e.ativo !== false : true))
-    .map(e => ({ mn: String(e.mn).trim(), preco: cx.salvo(e.id) }));
+  const linhas = linhasExportUnilab(cx);
   if (!linhas.length) return toast('Tabela sem preços para exportar', 'erro');
   const pend = Object.keys(rasc(alvo)).length;
   baixarArquivo(`${normalizar(cx.nome).toUpperCase().replace(/[^A-Z0-9]+/g, '_')}.csv`, csvUnilab(linhas));
   registrar('tabelas', `${cx.nome}: exportada para o Unilab (${linhas.length} exames)`);
   toast(`${linhas.length} exames exportados${pend ? ' · rascunho não incluído' : ''}`);
+  return registrarExportUnilab(alvo, linhas);
+}
+
+// ── Atualizar UniLab: registra que os preços exportados já estão no Unilab ──
+// exportacoesUnilab/{alvo} = { em, por, porId, n, precos } guarda só a última exportação de cada tabela.
+// Sem escuta (fora de CAMINHOS): lido apenas ao abrir e ao confirmar a janela.
+// A atualização só grava a referência (precoSistema / tabelas/{id}/sistema); preço de venda nunca muda.
+const centavos = v => v == null ? null : Math.round(v * 100);
+const SEM_CONEXAO_UNI = 'Sem conexão com o servidor. Nada foi gravado: verifique a internet e tente de novo.';
+const conectadoAgora = () => new Promise(resolve => {
+  let feito = false;
+  const cancelar = DB.ouvir('.info/connected', v => {
+    if (feito) return;
+    feito = true;
+    resolve(!!v);
+    setTimeout(() => cancelar(), 0);   // o 1º valor pode chegar antes de "cancelar" existir
+  });
+});
+const podeAtualizarUnilab = () => pode('tabelas', 'editar');
+const veTodosSetores = () => { const u = usuarioAtual(); return !!u && (!!u.admin || u.setores === 'todos' || !Array.isArray(u.setores)); };
+
+async function registrarExportUnilab(alvo, linhas) {
+  try {
+    // sem conexão a gravação ficaria na fila e sairia com a data errada
+    if (!(await conectadoAgora())) throw new Error('sem conexão');
+    const u = usuarioAtual();
+    await DB.gravar(`exportacoesUnilab/${alvo}`, { em: DB.agora(), por: u.nome, porId: u.id, n: linhas.length,
+      precos: Object.fromEntries(linhas.map(l => [l.k, centavos(l.preco) / 100])) });
+  } catch (e) {
+    console.warn('Exportação do Unilab não registrada:', e?.message);
+    toast('Arquivo exportado, mas não registrado: para usar "Atualizar UniLab", exporte de novo', 'aviso');
+  }
+}
+
+// Função pura. cx: { base, exames, refs: {k: valor no Unilab}, visivel(e) } · exportado e atual: {k: preço}
+function planoAtualizarUnilab(cx, exportado, atual) {
+  const p = { atualizar: [], mudou: [], retirado: [], fora: [], efetuaN: [], iguais: 0, outroSetor: 0 };
+  new Set([...Object.keys(exportado), ...Object.keys(atual), ...Object.keys(cx.refs)]).forEach(k => {
+    const e = cx.exames[k], x = exportado[k] ?? null, a = atual[k] ?? null, ref = cx.refs[k] ?? null;
+    const cX = centavos(x), cA = centavos(a), cR = centavos(ref), it = { k, mn: String(e?.mn ?? k), de: ref, para: x, atual: a };
+    if (!e) { if (x != null) p.fora.push(it); return; }          // exame excluído: gravar recriaria um cadastro vazio
+    if (!cx.visivel(e)) { if (x != null && cX !== cR) p.outroSetor++; return; }
+    if (x == null && a == null && (cx.base || ref == null || e.ativo === false)) return;   // não é pendência
+    if (cA === cR && (x == null || cX === cA)) { p.iguais++; return; }
+    if (e.foraDoSistema) p.fora.push(it);
+    else if (cx.base && e.inativoNoSistema) p.efetuaN.push(it);
+    else if (a == null) p.retirado.push(it);
+    else if (cX !== cA) p.mudou.push(it);
+    else p.atualizar.push(it);
+  });
+  ['atualizar', 'mudou', 'retirado', 'fora', 'efetuaN'].forEach(g => p[g].sort((a, b) => a.mn.localeCompare(b.mn, 'pt-BR')));
+  return p;
+}
+
+// Situação da tabela → { exp, plano, primeira, marca }. ks: exames a gravar, relidos no servidor (sem ks usa o ESTADO, já em tempo real)
+async function situacaoAtualizarUnilab(alvo, ks = null) {
+  const exp = await DB.ler(`exportacoesUnilab/${alvo}`);
+  let cx = ctxAlvo(alvo);
+  if (!cx || cx.lab) throw new Error('Esta tabela não existe mais.');
+  if (!exp?.precos) return { exp: null };
+  let refs = cx.base ? Object.fromEntries(Object.entries(ESTADO.exames).filter(([, e]) => e.precoSistema != null).map(([k, e]) => [k, e.precoSistema])) : cx.tab.sistema || {};
+  if (ks) {
+    // agendados antes dos preços: se alguém efetivar no meio, o preço lido já é o novo
+    const ags = Object.entries(await DB.ler(`agendados/${alvo}`) || {}).filter(([k, a]) => a && !vigFutura(a.vig) && ESTADO.exames[k]);
+    let precos = {};
+    if (cx.base) {
+      refs = { ...refs };
+      for (let i = 0; i < ks.length; i += 50) await Promise.all(ks.slice(i, i + 50).map(async k => {
+        const [pr, si] = await Promise.all([DB.ler(caminhoPreco(alvo, k)), DB.ler(caminhoSistema(alvo, k))]);
+        precos[k] = pr || null; refs[k] = si;
+      }));
+    } else {
+      const [pr, si] = await Promise.all([DB.ler(`${CAMINHOS.tabelas}/${alvo}/precos`), DB.ler(`${CAMINHOS.tabelas}/${alvo}/sistema`)]);
+      precos = { ...pr }; refs = si || {};
+    }
+    // mesma regra de sobreporAgendados: vigência vencida já vale
+    ags.forEach(([k, a]) => { if (a.para != null) precos[k] = a.para; else if (!cx.base) delete precos[k]; });
+    const salvo = cx.salvo;
+    cx = { ...cx, salvo: k => cx.base && !(k in precos) ? salvo(k) : precos[k] ?? null };
+  }
+  const atual = Object.fromEntries(linhasExportUnilab(cx).map(l => [l.k, l.preco]));
+  const plano = planoAtualizarUnilab({ base: !!cx.base, exames: ESTADO.exames, refs, visivel: exameVisivel }, exp.precos, atual);
+  const primeira = !cx.base && !Object.keys(refs).length;
+  const marca = JSON.stringify([exp.em, exp.porId, primeira, ...['atualizar', 'mudou', 'retirado', 'fora', 'efetuaN'].map(g => plano[g].map(x => [x.k, centavos(x.de), centavos(x.para), centavos(x.atual)]))]);
+  return { exp, plano, primeira, marca };
+}
+
+let _au = null;   // janela aberta: { alvo, nome, carregando, exp, plano, primeira, marca, ok, gravando, fase: 'ler'|'gravar', demora, erro, aviso }
+const teclaAtualizarUnilab = e => {
+  if (e.key === 'Escape') fecharAtualizarUnilab();
+  if (e.key === 'Enter' && e.target?.id === 'au-ok') e.preventDefault();   // Enter não confirma
+};
+function fecharAtualizarUnilab() {
+  if (_au?.gravando && !_au.demora) return;
+  _au = null;
+  document.removeEventListener('keydown', teclaAtualizarUnilab);
+  fecharJanela();
+}
+
+async function abrirAtualizarUnilab(alvo) {
+  if (!podeAtualizarUnilab()) return toast('Seu grupo não pode editar tabelas', 'erro');
+  const cx = ctxAlvo(alvo);
+  if (!cx || cx.lab) return;
+  const au = _au = { alvo, nome: cx.nome, carregando: true };
+  const m = document.getElementById('janela') || document.body.appendChild(Object.assign(document.createElement('div'), { id: 'janela', className: 'modal' }));
+  m.onclick = e => { if (e.target === m) fecharAtualizarUnilab(); };
+  document.addEventListener('keydown', teclaAtualizarUnilab);
+  desenharAtualizarUnilab();
+  m.classList.add('open');
+  m.querySelector('.modal-card').focus();
+  try {
+    if (!(await conectadoAgora())) throw new Error('Sem conexão com o servidor. Verifique a internet e tente de novo.');
+    Object.assign(au, await situacaoAtualizarUnilab(alvo));
+  } catch (e) { au.erro = e?.message || 'Não foi possível carregar a exportação.'; }
+  au.carregando = false;
+  if (_au === au) desenharAtualizarUnilab();
+}
+
+function desenharAtualizarUnilab() {
+  const m = document.getElementById('janela'), au = _au, p = au?.plano;
+  if (!m || !au) return;
+  const v = x => x != null ? fmt(x) : 'fora', ex = n => `${num(n, 0)} exame${n === 1 ? '' : 's'}`;
+  const alerta = (c, ic, t) => `<div class="alert ${c}"><i class="fa-solid ${ic}"></i><div>${t}</div></div>`;
+  const bloqueada = !!au.primeira && !veTodosSetores(), n = p?.atualizar.length || 0;
+  let corpo = '';
+  if (au.carregando) corpo = `<div class="au-carga"><i class="fa-solid fa-circle-notch fa-spin"></i>Carregando a última exportação…</div>`;
+  else if (p) {
+    const grupos = [
+      ['mudou', 'fa-clock-rotate-left', 'Mudou depois da exportação ou não estava nela: exporte e importe de novo', x => `${v(x.para)} → <b>${v(x.atual)}</b>`],
+      ['retirado', 'fa-circle-minus', 'Saiu da tabela: o arquivo não retira o valor do UniLab', x => `UniLab <b>${v(x.de ?? x.para)}</b>`],
+      ['fora', 'fa-plug-circle-xmark', 'Fora do catálogo do UniLab: o arquivo não cadastra o exame', x => `<b>${v(x.para ?? x.atual)}</b>`],
+      ['efetuaN', 'fa-ban', 'Não efetuado pela Particular (Efetua = N): confira no UniLab', x => `<b>${v(x.para ?? x.atual)}</b>`]
+    ].filter(([g]) => p[g].length);
+    const pend = grupos.reduce((s, [g]) => s + p[g].length, 0);
+    corpo = `<div class="au-exp"><i class="fa-solid fa-file-csv"></i><span>Exportado em <b>${dataHora(au.exp.em)}</b> por <b>${esc(au.exp.por || '—')}</b> · ${ex(au.exp.n || 0)}</span></div>
+      <div class="sumgrid au-kpis">
+        <div class="imp"><div class="l"><i class="fa-solid fa-circle-check" style="color:var(--green)"></i>A atualizar</div><div class="v">${num(n, 0)}</div></div>
+        <div class="imp"><div class="l"><i class="fa-solid fa-hourglass-half" style="color:var(--amber)"></i>Seguem pendentes</div><div class="v">${num(pend, 0)}</div></div>
+        <div class="imp"><div class="l"><i class="fa-solid fa-equals" style="color:var(--gray)"></i>Já iguais</div><div class="v">${num(p.iguais, 0)}</div></div>
+      </div>
+      ${n && au.exp.porId !== usuarioAtual()?.id ? alerta('a', 'fa-user-pen', `Exportação feita por <b>${esc(au.exp.por || 'outra pessoa')}</b>. Confirme que é este o arquivo que você importou.`) : ''}
+      ${n && au.primeira ? alerta('a', 'fa-bell', bloqueada ? 'Esta tabela ainda não tem referência do UniLab. A primeira atualização só pode ser feita por quem vê todos os setores.'
+        : 'Primeira referência do UniLab desta tabela: a partir de agora ela passa a entrar no sino e nas divergências.') : ''}
+      ${n ? `<div class="sec-t"><i class="fa-solid fa-list-check"></i>Referência do UniLab: antes → depois</div>
+        <div class="fx-conf au-lista">${p.atualizar.map(x => `<span><b>${esc(x.mn)}</b><i>${v(x.de)} → <b>${v(x.para)}</b></i></span>`).join('')}</div>`
+        : alerta('x', 'fa-circle-check', 'Nada a atualizar com esta exportação.')}
+      ${pend ? `<div class="sec-t au-sep"><i class="fa-solid fa-hourglass-half"></i>Não entram nesta atualização</div>
+        ${grupos.map(([g, ic, t, val]) => `<details class="au-pend"><summary><i class="fa-solid ${ic}"></i><span>${t}</span><b>${num(p[g].length, 0)}</b></summary>
+          <div class="fx-conf au-lista">${p[g].map(x => `<span><b>${esc(x.mn)}</b><i>${val(x)}</i></span>`).join('')}</div></details>`).join('')}` : ''}
+      ${p.outroSetor ? `<div class="hint au-sep">${ex(p.outroSetor)} da exportação são de setores que você não vê e não entram.</div>` : ''}
+      ${n && !bloqueada ? `<label class="au-conf"><input type="checkbox" id="au-chk" ${au.ok ? 'checked' : ''} ${au.gravando ? 'disabled' : ''} onchange="marcarAtualizarUnilab(this.checked)"><span>Já importei este arquivo no UniLab e conferi os valores</span></label>` : ''}`;
+  } else if (!au.erro) corpo = alerta('a', 'fa-file-circle-question', 'Não há exportação registrada desta tabela. Use <b>Exportar p/ Unilab</b>, importe o arquivo no UniLab e volte aqui.');
+  m.innerHTML = `<div class="modal-card jan au" role="dialog" aria-modal="true" aria-labelledby="au-tit" tabindex="-1">
+      <div class="jan-h"><span class="sc-ic" style="--c:var(--cyan)"><i class="fa-solid fa-clipboard-check"></i></span><div><h3 id="au-tit">Atualizar referência do UniLab: ${esc(au.nome)}</h3></div>
+        <button class="icon-btn" title="Fechar" onclick="fecharAtualizarUnilab()"><i class="fa-solid fa-xmark"></i></button></div>
+      <div class="jan-b">${alerta('x', 'fa-circle-info', 'Isto não envia nada ao UniLab. Só registra no Comercial que estes valores já estão lá. Use depois de importar o arquivo no UniLab e conferir.')}
+        ${au.aviso ? alerta('a', 'fa-rotate', esc(au.aviso)) : ''}${corpo}${au.erro ? `<div class="au-sep">${alerta('r', 'fa-circle-xmark', esc(au.erro))}</div>` : ''}
+        ${au.demora ? `<div class="au-sep">${alerta('a', 'fa-wifi', au.fase === 'gravar' ? 'O servidor está demorando a responder. A gravação termina quando a conexão voltar: não feche o sistema.'
+          : 'O servidor está demorando a responder à conferência. Nada foi gravado ainda: aguarde ou feche a janela para desistir.')}</div>` : ''}</div>
+      <div class="modal-acoes"><button class="btn" ${au.gravando && !au.demora ? 'disabled' : ''} onclick="fecharAtualizarUnilab()">${n && !bloqueada ? 'Cancelar' : 'Fechar'}</button>
+        ${n && !bloqueada ? `<button class="btn pri" id="au-ok" ${au.ok && !au.gravando ? '' : 'disabled'} onclick="confirmarAtualizarUnilab()">${au.gravando ? '<i class="fa-solid fa-circle-notch fa-spin"></i>' + (au.demora && au.fase === 'ler' ? 'Aguardando…' : 'Gravando…') : `<i class="fa-solid fa-check"></i>Atualizar ${ex(n)}`}</button>` : ''}</div></div>`;
+}
+function marcarAtualizarUnilab(v) {
+  if (!_au || _au.gravando) return;
+  _au.ok = !!v;
+  const b = document.getElementById('au-ok');
+  if (b) b.disabled = !v;
+}
+
+async function confirmarAtualizarUnilab() {
+  const au = _au;
+  if (!au || au.gravando || !au.ok || !au.plano?.atualizar.length) return;
+  Object.assign(au, { gravando: true, fase: 'ler', erro: '', aviso: '' });
+  desenharAtualizarUnilab();
+  const redesenhar = () => { if (_au === au) desenharAtualizarUnilab(); };
+  let relogio = null, gravou = false;
+  // sem resposta em 15 s: avisa e libera o fechamento (na conferência, fechar desiste; na gravação, ela segue na fila)
+  const contar = () => { clearTimeout(relogio); relogio = setTimeout(() => { au.demora = true; redesenhar(); }, 15000); };
+  contar();
+  try {
+    if (!podeAtualizarUnilab()) throw new Error('Seu grupo não pode editar tabelas.');
+    // a leitura pode vir da memória quando há escuta ativa: só vale com conexão
+    if (!(await conectadoAgora())) throw new Error(SEM_CONEXAO_UNI);
+    const s = await situacaoAtualizarUnilab(au.alvo, au.plano.atualizar.map(x => x.k));
+    if (_au !== au) return;   // fechou durante a conferência: desistiu
+    if (s.marca !== au.marca) {
+      Object.assign(au, { plano: null, primeira: false, marca: '' }, s, { ok: false, aviso: s.exp ? 'Os dados mudaram enquanto a janela estava aberta. Nada foi gravado: confira a lista e confirme de novo.' : '' });
+      return;
+    }
+    if (s.primeira && !veTodosSetores()) throw new Error('A primeira atualização desta tabela só pode ser feita por quem vê todos os setores.');
+    if (!(await conectadoAgora())) throw new Error(SEM_CONEXAO_UNI);
+    if (_au !== au) return;
+    const u = usuarioAtual(), v = x => x != null ? fmt(x) : 'fora', upd = {}, itens = s.plano.atualizar;
+    itens.forEach(x => {
+      upd[caminhoSistema(au.alvo, x.k)] = centavos(x.para) / 100;
+      upd[`historicoExames/${x.k}/${DB.novaChave('historicoExames')}`] = { descricao: `Sistema atualizado em lote: ${au.nome} ${v(x.de)} → ${v(x.para)}`, usuario: u.nome, usuarioId: u.id, em: DB.agora() };
+    });
+    Object.assign(au, { fase: 'gravar', demora: false });
+    redesenhar();
+    contar();
+    await DB.mesclar('/', upd);
+    gravou = true;
+    Promise.resolve(registrar('tabelas', `${au.nome}: referência do UniLab atualizada em lote (${itens.length} exames, exportação de ${dataHora(s.exp.em)})`, { alvo: au.alvo, n: itens.length, exportadoEm: s.exp.em, exportadoPor: s.exp.por || null }))
+      .catch(e => console.warn('Histórico não registrado:', e?.message));
+    toast(`${au.nome}: referência do UniLab atualizada em ${itens.length} exame(s)`);
+  } catch (e) {
+    console.error(e);
+    au.erro = e?.message || 'Não foi possível gravar.';
+    if (_au !== au) toast(`${au.nome}: referência do UniLab não atualizada. ${au.erro}`, 'erro');   // janela já fechada
+  } finally {
+    clearTimeout(relogio);
+    au.gravando = au.demora = false;
+    if (gravou && _au === au) fecharAtualizarUnilab(); else redesenhar();
+  }
 }

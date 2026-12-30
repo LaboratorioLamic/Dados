@@ -22,6 +22,15 @@ const precoSugeridoTut = (sel, fator = 1.1) => () => {
 const vistaAnaliticaTut = () => { _ppVista = 'analitico'; };
 // Lista de propostas: primeira pendente que abre uma proposta só (lote abre outro quadro)
 const linhaPropostaTut = () => qsTut('#prop-corpo tbody tr.row[onclick^="abrirProposta"]') || qsTut('#prop-corpo tbody tr.row');
+// Consumível cadastrado por último no treinamento (o usuário pode ter digitado outro nome)
+const consumivelTut = () => lista(ESTADO.consumiveis, (a, b) => (b.atualizadoEm || 0) - (a.atualizadoEm || 0))[0];
+// Nome ainda livre: repetir o tutorial na mesma simulação não esbarra em nome já cadastrado
+const nomeConsumivelTut = () => {
+  const usado = n => lista(ESTADO.consumiveis).some(c => normalizar(c.nome) === normalizar(n));
+  for (let i = 1; ; i++) { const n = `Tubo EDTA (treino${i > 1 ? ' ' + i : ''})`; if (!usado(n)) return n; }
+};
+const opcaoConsumivelTut = () => [...document.querySelectorAll('#pop-fxcons .pop-opt')].find(b => b.querySelector('.po-l')?.textContent === consumivelTut()?.nome);
+const semEditarExameTut = () => !(pode('exames', 'ver') && pode('exames', 'editar'));
 // Sino: o clique no Próximo fecha o painel (clique fora); reabre depois que o clique termina
 const abrirSinoTut = () => setTimeout(() => { if (!_sinoAberto && qsTut('#sino')) alternarSino(); }, 0);
 const semItemSinoTut = () => !(_sinoAba === 'prop' ? sinoPendentes().length : SINO_EXAMES[_sinoAba] ? sinoExames(_sinoAba).length : 0);
@@ -68,7 +77,7 @@ const TUTORIAIS = [
         ['exames', 'Exames', 'fa-flask-vial', 'Lista de todos os exames com custo, preço e margem. Clicando em um exame abre a <b>ficha</b> com a composição do preço.', '#s-exames .subnav', 'Ativos, inativos e principais',
           'Exames inativos saem das tabelas, do simulador e dos PDFs, mas continuam guardados aqui. <b>Principais exames</b> reúne os de maior volume.'],
         ['custos', 'Custos', 'fa-boxes-stacked', 'Base do custo de cada exame. Uma alteração aqui vale para todos os exames que usam aquele custo.', '#s-custos .subnav', 'Abas de Custos',
-          '<b>Custos fixos</b> (linear ou rateado por atendimento), <b>Reagentes e insumos</b> e <b>Laboratórios de apoio</b> com seus vínculos.'],
+          '<b>Custos fixos</b> (linear ou rateado por atendimento), <b>Reagentes e insumos</b>, <b>Laboratórios de apoio</b> com seus vínculos e <b>Consumíveis</b> (tubo, agulha, luva…), com valor por unidade.'],
         ['tabelas', 'Tabelas de Preço', 'fa-table-list', 'Preços de cada tabela. As edições ficam no seu <b>rascunho</b> até serem enviadas para aprovação.', '#s-tabelas .subnav', 'Abas de Tabelas',
           '<b>Tabelas</b>, <b>Laboratórios apoiados</b>, <b>Conveniados</b>, <b>Hierarquia</b> de valor entre tabelas e <b>Propostas</b> (pendentes e histórico).'],
         ['simulador', 'Simulador', 'fa-chart-line', 'Mostra o impacto antes de aplicar. Nenhum preço muda até a proposta ser aprovada.', '#s-simulador .subnav', 'Abas do Simulador',
@@ -195,8 +204,12 @@ const TUTORIAIS = [
         texto: 'Clique em <b>Custos</b> para ver de onde vem o custo do exame.' },
       { alvo: '#fx-custo', titulo: 'Custo do teste', icone: 'fa-vials', acao: 'ver',
         texto: '<b>Manual</b>, <b>Reagente</b> ou <b>Tabela do apoio</b>. Sair da tabela do apoio pede confirmação, pois o exame deixa de seguir o valor dela. Em Reagente, <b>Novo reagente</b> cadastra sem sair da ficha.' },
+      { alvo: '[data-tut="fx-consumiveis"]', titulo: 'Consumíveis', icone: 'fa-box-open', acao: 'clique',
+        texto: 'Clique em <b>Consumíveis</b> para ver os materiais usados no exame. O número ao lado é quantos ele tem.' },
+      { alvo: '#fx-custo-c', titulo: 'Consumíveis do exame', icone: 'fa-xmark', acao: 'ver',
+        texto: 'Cada consumível entra no custo pelo <b>valor do cadastro × quantidade</b> usada. Quem edita exames adiciona, muda a quantidade ou retira aqui.' },
       { alvo: '#fx-casc', titulo: 'Cascata de custos', icone: 'fa-stairs', acao: 'ver',
-        texto: 'Custo do teste somado aos custos fixos e adicionais, até o custo total.' },
+        texto: 'Custo do teste somado aos custos fixos e aos consumíveis, até o custo total.' },
       { alvo: () => qsTut('#fx-casc .switch')?.closest('.casc-r'), titulo: 'Ajuste neste exame', icone: 'fa-sliders', acao: 'ver', pular: () => !qsTut('#fx-casc .switch'),
         texto: 'O <b>lápis</b> define um valor próprio do custo fixo neste exame, a <b>seta</b> volta ao padrão e a <b>chave</b> ativa ou inativa. Em coleta e triagem, a chave acompanha a etapa do exame. Vale ao salvar a ficha.' },
       { alvo: '#fx-etapas', titulo: 'Etapas do atendimento', icone: 'fa-route', acao: 'ver',
@@ -370,6 +383,48 @@ const TUTORIAIS = [
       { alvo: '#gaveta [onclick="gravarReagente()"]', titulo: 'Salvar', icone: 'fa-floppy-disk', acao: 'clique', avancaSe: gavetaFechadaTut,
         texto: 'Clique em <b>Salvar e recalcular</b>: os exames vinculados ao reagente são recalculados.' },
       fimTut('Reagente cadastrado na simulação. Na ficha do exame você vincula o reagente ao custo do teste, e também pode cadastrar um novo por lá.')
+    ]
+  },
+  {
+    // A segunda parte (uso no exame) só aparece para quem edita exames
+    id: 'custos-consumivel', modulo: 'custos', icone: 'fa-box-open', requer: [['custos', 'criar']],
+    titulo: 'Consumíveis: cadastrar e usar no exame', desc: 'Cadastro com valor por unidade e quantidade usada em cada exame.',
+    passos: [
+      { alvo: '#s-custos .subnav button[data-p="cons"]', titulo: 'Consumíveis', icone: 'fa-box-open', acao: 'clique',
+        antes: preparaTut(irTelaTut('custos', () => { custosAba = 'fixos'; buscaCons = ''; })),
+        texto: 'Clique em <b>Consumíveis</b>.' },
+      { alvo: '#custos-cons .formula', titulo: 'Como entra no custo', icone: 'fa-calculator', acao: 'ver',
+        texto: 'Aqui fica o <b>valor por unidade</b>. A quantidade é informada em cada exame, e o custo é valor × quantidade.' },
+      { alvo: '#cons-legado .alert', titulo: 'Custos adicionais antigos', icone: 'fa-clock-rotate-left', acao: 'ver', pular: () => !comLegado().length,
+        texto: 'Exames com custos adicionais do modelo anterior. <b>Converter em consumíveis</b> passa todos para cá, com quantidade 1 e o mesmo valor: o custo dos exames não muda.' },
+      { alvo: '#s-custos [onclick="abrirConsumivel()"]', titulo: 'Novo consumível', icone: 'fa-plus', acao: 'clique',
+        texto: 'Clique em <b>Novo consumível</b>.' },
+      { alvo: '#cs-nome', esperar: '#gaveta.open', titulo: 'Nome', icone: 'fa-font', acao: 'digitar', valor: nomeConsumivelTut, texto: 'Nome do consumível. Não pode repetir um já cadastrado.' },
+      { alvo: '#cs-valor', titulo: 'Valor por unidade', icone: 'fa-coins', acao: 'digitar', valor: '0.35',
+        texto: 'Custo de <b>uma unidade</b>, com até 4 casas decimais. Exemplo: caixa de R$ 35,00 com 100 unidades = 0,35.' },
+      { alvo: '#gaveta [onclick="gravarConsumivel()"]', titulo: 'Salvar', icone: 'fa-floppy-disk', acao: 'clique', avancaSe: gavetaFechadaTut,
+        texto: 'Clique em <b>Salvar</b>.' },
+      { alvo: () => qsTut('#cons-body .price-in'), titulo: 'Alterar o valor', icone: 'fa-pen', acao: 'ver', pular: () => !pode('custos', 'editar'),
+        texto: 'O valor também é alterado direto na lista e salvo ao sair do campo. <b>Todos os exames</b> que usam o consumível são recalculados.' },
+      { alvo: '#ex-body tr.row', titulo: 'Abra um exame', icone: 'fa-hand-pointer', acao: 'clique', pular: semEditarExameTut,
+        antes: preparaTut(() => { Object.assign(exF, { q: '', status: '', pag: 1, inativos: false }); irTelaTut('exames')(); }),
+        texto: 'Agora vamos usar o consumível em um exame. Esta é a tela <b>Exames</b>: clique em um deles para abrir a ficha.' },
+      { alvo: '#fx-abas button:nth-child(2)', esperar: '#gaveta.open', titulo: 'Aba Custos', icone: 'fa-calculator', acao: 'clique', pular: semEditarExameTut,
+        texto: 'Clique em <b>Custos</b>.' },
+      { alvo: '[data-tut="fx-consumiveis"]', titulo: 'Consumíveis do exame', icone: 'fa-box-open', acao: 'clique', pular: semEditarExameTut,
+        texto: 'Em Custo do teste, clique em <b>Consumíveis</b>.' },
+      { alvo: '#pop-fxcons .pop-btn', titulo: 'Adicionar consumíveis', icone: 'fa-plus', acao: 'clique', pular: semEditarExameTut,
+        texto: 'Clique para abrir a lista de consumíveis cadastrados. <b>Novo consumível</b>, ao lado, cadastra sem sair da ficha.' },
+      { alvo: opcaoConsumivelTut, esperar: '#pop-fxcons.open', titulo: 'Escolha o consumível', icone: 'fa-list-check', acao: 'clique', pular: semEditarExameTut,
+        texto: 'Clique no consumível que você cadastrou. É possível marcar <b>vários</b> de uma vez; clicar de novo desmarca.' },
+      { alvo: () => document.getElementById(`fx-cons-t-${consumivelTut()?.id}`)?.closest('.casc-r').querySelector('input'), titulo: 'Quantidade', icone: 'fa-xmark', acao: 'digitar', valor: '2',
+        antes: () => fecharPop(), pular: semEditarExameTut,
+        texto: 'Informe quantas unidades o exame usa. O total é recalculado na hora.' },
+      { alvo: '#fx-casc', titulo: 'Efeito no custo', icone: 'fa-stairs', acao: 'ver', pular: semEditarExameTut,
+        texto: 'O consumível entra na cascata com o valor já multiplicado e faz parte do custo total, da margem e do preço sugerido.' },
+      { alvo: '#fx-rodape [onclick="salvarFicha()"]', titulo: 'Salvar a ficha', icone: 'fa-floppy-disk', acao: 'clique', avancaSe: gavetaFechadaTut, pular: semEditarExameTut,
+        texto: 'Clique em <b>Salvar</b>: só então os consumíveis ficam gravados no exame.' },
+      fimTut('Consumível cadastrado na simulação. Um consumível em uso não pode ser excluído: antes, retire-o dos exames.')
     ]
   },
   {

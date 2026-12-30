@@ -307,6 +307,7 @@ function htmlCabGrade(cx) {
   if (cx.tabela && pode('tabelas', 'editar')) bts.push(`<button class="btn sm" onclick="abrirImportTabela('${cx.id}')"><i class="fa-solid fa-file-import"></i>Importar do Unilab</button>`);
   if (cx.lab && pode('tabelas', 'exportar')) bts.push(`<button class="btn sm" onclick="${cx.conv ? 'exportarConveniado' : 'exportarLaboratorio'}('${cx.id}')"><i class="fa-solid fa-file-csv"></i>Exportar lista</button>`);
   if (!cx.lab && pode('tabelas', 'exportar')) bts.push(`<button class="btn sm" onclick="exportarTabelaUnilab('${cx.alvo}')"><i class="fa-solid fa-file-csv"></i>Exportar p/ Unilab</button>`);
+  if (!cx.lab && pode('tabelas', 'editar')) bts.push(`<button class="btn sm" onclick="abrirAtualizarUnilab('${cx.alvo}')" title="Depois de importar o arquivo no UniLab: registra aqui que os preços exportados já estão lá"><i class="fa-solid fa-clipboard-check"></i>Atualizar UniLab</button>`);
   if (pode('tabelas', 'exportar')) bts.push(`<button class="btn sm" onclick="abrirPdfTabela('${cx.alvo}')" title="PDF com os preços publicados"><i class="fa-solid fa-file-pdf"></i>PDF</button>`);
   if (cx.base && pode('tabelas', 'editar')) bts.push(`<button class="btn sm" onclick="abrirConfigParticular()" title="Margem mínima e alvo próprios da Particular"><i class="fa-solid fa-gear"></i>Configurar</button>`);
   if (cx.tabela && (pode('tabelas', 'editar') || pode('tabelas', 'criar'))) bts.push(`<button class="btn sm" onclick="abrirConfigTabela('${cx.id}')"><i class="fa-solid fa-gear"></i>Configurar</button>`);

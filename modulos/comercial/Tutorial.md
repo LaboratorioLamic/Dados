@@ -1,6 +1,6 @@
 # COMERCIAL LAMIC — Tutoriais
 
-Revisão: 24/12/2026 · 30 tutoriais · fonte de verdade: [`script/tutoriais.js`](script/tutoriais.js)
+Revisão: 28/12/2026 · 31 tutoriais · fonte de verdade: [`script/tutoriais.js`](script/tutoriais.js)
 
 > **Regra de manutenção (para pessoas e para o Claude)**
 >
@@ -22,31 +22,32 @@ Revisão: 24/12/2026 · 30 tutoriais · fonte de verdade: [`script/tutoriais.js`
 | 3 | `geral-notificacoes` | Primeiros passos | Notificações (sino) | tabelas:ver ou exames:ver | 15 |
 | 4 | `inicio-painel` | Início | Lendo o painel inicial | todos | 8 |
 | 5 | `exames-buscar` | Exames | Buscar e filtrar exames | exames:ver | 13 |
-| 6 | `exames-ficha` | Exames | Ficha do exame | exames:ver | 17 |
+| 6 | `exames-ficha` | Exames | Ficha do exame | exames:ver | 19 |
 | 7 | `exames-alterar-preco` | Exames | Alterar preço e enviar para aprovação | exames:editar | 11 |
 | 8 | `exames-novo` | Exames | Cadastrar novo exame | exames:criar | 19 |
 | 9 | `exames-rascunho` | Exames | Rascunho de exames | exames:ver ou tabelas:ver | 14 |
 | 10 | `custos-fixos` | Custos | Custos fixos: linear ou rateado | custos:editar | 8 |
 | 11 | `custos-reagente` | Custos | Cadastrar reagente | custos:criar | 12 |
-| 12 | `custos-apoio` | Custos | Laboratórios de apoio | custos:ver | 5 |
-| 13 | `tabelas-editar` | Tabelas de Preço | Editar preços na tabela | tabelas:editar | 13 |
-| 14 | `tabelas-nova` | Tabelas de Preço | Criar nova tabela | tabelas:criar | 11 |
-| 15 | `tabelas-aprovar` | Tabelas de Preço | Aprovar ou rejeitar proposta | tabelas:aprovar | 15 |
-| 16 | `tabelas-historico` | Tabelas de Preço | Histórico de propostas | tabelas:ver | 8 |
-| 17 | `tabelas-hierarquia` | Tabelas de Preço | Hierarquia de valor | tabelas:ver | 5 |
-| 18 | `tabelas-labs-conv` | Tabelas de Preço | Laboratórios apoiados e conveniados | tabelas:criar | 10 |
-| 19 | `simulador-reajuste` | Simulador | Reajuste de tabela | simulador:ver | 8 |
-| 20 | `simulador-comparar` | Simulador | Comparar tabelas | simulador:ver | 13 |
-| 21 | `simulador-lab` | Simulador | Proposta L2L (laboratório) | simulador:criar | 10 |
-| 22 | `simulador-emp` | Simulador | Propostas Empresas | simulador:criar | 15 |
-| 23 | `simulador-cli` | Simulador | Proposta para cliente | simulador:criar | 10 |
-| 24 | `simulador-med` | Simulador | Proposta para médico | simulador:criar | 12 |
-| 25 | `pendencias-resolver` | Pendências | Resolver pendências | pendencias:ver | 6 |
-| 26 | `instrucoes-consultar` | Instruções | Consultar instruções | instrucoes:ver | 8 |
-| 27 | `importar-exportar` | Importar / Exportar | Importar e exportar | importar:ver | 5 |
-| 28 | `config-usuarios` | Configurações | Liberar acesso de usuário | usuarios:editar | 10 |
-| 29 | `config-grupos` | Configurações | Grupos e permissões | usuarios:editar | 7 |
-| 30 | `config-parametros` | Configurações | Parâmetros e setores | params:editar | 11 |
+| 12 | `custos-consumivel` | Custos | Consumíveis: cadastrar e usar no exame | custos:criar | 17 |
+| 13 | `custos-apoio` | Custos | Laboratórios de apoio | custos:ver | 5 |
+| 14 | `tabelas-editar` | Tabelas de Preço | Editar preços na tabela | tabelas:editar | 13 |
+| 15 | `tabelas-nova` | Tabelas de Preço | Criar nova tabela | tabelas:criar | 11 |
+| 16 | `tabelas-aprovar` | Tabelas de Preço | Aprovar ou rejeitar proposta | tabelas:aprovar | 15 |
+| 17 | `tabelas-historico` | Tabelas de Preço | Histórico de propostas | tabelas:ver | 8 |
+| 18 | `tabelas-hierarquia` | Tabelas de Preço | Hierarquia de valor | tabelas:ver | 5 |
+| 19 | `tabelas-labs-conv` | Tabelas de Preço | Laboratórios apoiados e conveniados | tabelas:criar | 10 |
+| 20 | `simulador-reajuste` | Simulador | Reajuste de tabela | simulador:ver | 8 |
+| 21 | `simulador-comparar` | Simulador | Comparar tabelas | simulador:ver | 13 |
+| 22 | `simulador-lab` | Simulador | Proposta L2L (laboratório) | simulador:criar | 10 |
+| 23 | `simulador-emp` | Simulador | Propostas Empresas | simulador:criar | 15 |
+| 24 | `simulador-cli` | Simulador | Proposta para cliente | simulador:criar | 10 |
+| 25 | `simulador-med` | Simulador | Proposta para médico | simulador:criar | 12 |
+| 26 | `pendencias-resolver` | Pendências | Resolver pendências | pendencias:ver | 6 |
+| 27 | `instrucoes-consultar` | Instruções | Consultar instruções | instrucoes:ver | 8 |
+| 28 | `importar-exportar` | Importar / Exportar | Importar e exportar | importar:ver | 5 |
+| 29 | `config-usuarios` | Configurações | Liberar acesso de usuário | usuarios:editar | 10 |
+| 30 | `config-grupos` | Configurações | Grupos e permissões | usuarios:editar | 7 |
+| 31 | `config-parametros` | Configurações | Parâmetros e setores | params:editar | 11 |
 
 ## Primeiros passos
 
@@ -80,7 +81,7 @@ Revisão: 24/12/2026 · 30 tutoriais · fonte de verdade: [`script/tutoriais.js`
 | 4 | `#nav a[data-s="exames"]` | clique · condicional | **Exames** — Clique em Exames. Lista de todos os exames com custo, preço e margem. Clicando em um exame abre a ficha com a composição do preço. |
 | 5 | `#s-exames .subnav` | ver · condicional | **Ativos, inativos e principais** — Exames inativos saem das tabelas, do simulador e dos PDFs, mas continuam guardados aqui. Principais exames reúne os de maior volume. |
 | 6 | `#nav a[data-s="custos"]` | clique · condicional | **Custos** — Clique em Custos. Base do custo de cada exame. Uma alteração aqui vale para todos os exames que usam aquele custo. |
-| 7 | `#s-custos .subnav` | ver · condicional | **Abas de Custos** — Custos fixos (linear ou rateado por atendimento), Reagentes e insumos e Laboratórios de apoio com seus vínculos. |
+| 7 | `#s-custos .subnav` | ver · condicional | **Abas de Custos** — Custos fixos (linear ou rateado por atendimento), Reagentes e insumos, Laboratórios de apoio com seus vínculos e Consumíveis (tubo, agulha, luva…), com valor por unidade. |
 | 8 | `#nav a[data-s="tabelas"]` | clique · condicional | **Tabelas de Preço** — Clique em Tabelas de Preço. Preços de cada tabela. As edições ficam no seu rascunho até serem enviadas para aprovação. |
 | 9 | `#s-tabelas .subnav` | ver · condicional | **Abas de Tabelas** — Tabelas, Laboratórios apoiados, Conveniados, Hierarquia de valor entre tabelas e Propostas (pendentes e histórico). |
 | 10 | `#nav a[data-s="simulador"]` | clique · condicional | **Simulador** — Clique em Simulador. Mostra o impacto antes de aplicar. Nenhum preço muda até a proposta ser aprovada. |
@@ -170,15 +171,17 @@ Revisão: 24/12/2026 · 30 tutoriais · fonte de verdade: [`script/tutoriais.js`
 | 6 | `#fx-tabs` | ver · condicional | **Outras tabelas** — Preço do exame em cada tabela de preço, com a margem de cada uma. Quem pode editar tabelas altera, inclui ou retira daqui mesmo. |
 | 7 | `#fx-abas button:nth-child(2)` | clique | **Aba Custos** — Clique em Custos para ver de onde vem o custo do exame. |
 | 8 | `#fx-custo` | ver | **Custo do teste** — Manual, Reagente ou Tabela do apoio. Sair da tabela do apoio pede confirmação, pois o exame deixa de seguir o valor dela. Em Reagente, Novo reagente cadastra sem sair da ficha. |
-| 9 | `#fx-casc` | ver | **Cascata de custos** — Custo do teste somado aos custos fixos e adicionais, até o custo total. |
-| 10 | `#fx-casc .switch` → `closest('.casc-r')` | ver · condicional | **Ajuste neste exame** — O lápis define um valor próprio do custo fixo neste exame, a seta volta ao padrão e a chave ativa ou inativa. Em coleta e triagem, a chave acompanha a etapa do exame. Vale ao salvar a ficha. |
-| 11 | `#fx-etapas` | ver | **Etapas do atendimento** — Coleta e triagem só entram no custo se o exame passa por elas. O padrão vem do setor e pode ser ajustado aqui. |
-| 12 | `#fx-abas button:nth-child(3)` | clique | **Aba Controles** — Clique em Controles para ver as marcações do exame. |
-| 13 | `#fx-ctrl .fa-star` → `closest('.casc-r')` | ver | **Principal exame** — Ligue a chave para incluir o exame nos Principais exames (os de maior volume), sem precisar de planilha; desligue para retirar. Só quem edita exames altera, e vale ao Salvar a ficha. |
-| 14 | `#fx-abas button:nth-child(5)` | clique | **Aba Histórico** — Clique em Histórico. |
-| 15 | `#fx-hist` | ver | **Histórico** — Todas as alterações do exame, com usuário e data. |
-| 16 | `#gaveta .dr-h .icon-btn` | clique · espera `#gaveta.open` | **Fechar** — Clique no X para fechar a gaveta e voltar à lista. |
-| 17 | — (cartão central) | ver | **Pronto!** — Você já sabe ler a ficha. Para alterar o preço, veja Alterar preço e enviar para aprovação. |
+| 9 | `[data-tut="fx-consumiveis"]` | clique | **Consumíveis** — Clique em Consumíveis para ver os materiais usados no exame. O número ao lado é quantos ele tem. |
+| 10 | `#fx-custo-c` | ver | **Consumíveis do exame** — Cada consumível entra no custo pelo valor do cadastro × quantidade usada. Quem edita exames adiciona, muda a quantidade ou retira aqui. |
+| 11 | `#fx-casc` | ver | **Cascata de custos** — Custo do teste somado aos custos fixos e aos consumíveis, até o custo total. |
+| 12 | `#fx-casc .switch` → `closest('.casc-r')` | ver · condicional | **Ajuste neste exame** — O lápis define um valor próprio do custo fixo neste exame, a seta volta ao padrão e a chave ativa ou inativa. Em coleta e triagem, a chave acompanha a etapa do exame. Vale ao salvar a ficha. |
+| 13 | `#fx-etapas` | ver | **Etapas do atendimento** — Coleta e triagem só entram no custo se o exame passa por elas. O padrão vem do setor e pode ser ajustado aqui. |
+| 14 | `#fx-abas button:nth-child(3)` | clique | **Aba Controles** — Clique em Controles para ver as marcações do exame. |
+| 15 | `#fx-ctrl .fa-star` → `closest('.casc-r')` | ver | **Principal exame** — Ligue a chave para incluir o exame nos Principais exames (os de maior volume), sem precisar de planilha; desligue para retirar. Só quem edita exames altera, e vale ao Salvar a ficha. |
+| 16 | `#fx-abas button:nth-child(5)` | clique | **Aba Histórico** — Clique em Histórico. |
+| 17 | `#fx-hist` | ver | **Histórico** — Todas as alterações do exame, com usuário e data. |
+| 18 | `#gaveta .dr-h .icon-btn` | clique · espera `#gaveta.open` | **Fechar** — Clique no X para fechar a gaveta e voltar à lista. |
+| 19 | — (cartão central) | ver | **Pronto!** — Você já sabe ler a ficha. Para alterar o preço, veja Alterar preço e enviar para aprovação. |
 
 ### Alterar preço e enviar para aprovação
 
@@ -285,6 +288,31 @@ Revisão: 24/12/2026 · 30 tutoriais · fonte de verdade: [`script/tutoriais.js`
 | 10 | `#rg-prev` | ver | **Resultado** — O custo por teste é calculado na hora. |
 | 11 | `#gaveta [onclick="gravarReagente()"]` | clique · avança se deu certo | **Salvar** — Clique em Salvar e recalcular: os exames vinculados ao reagente são recalculados. |
 | 12 | — (cartão central) | ver | **Pronto!** — Reagente cadastrado na simulação. Na ficha do exame você vincula o reagente ao custo do teste, e também pode cadastrar um novo por lá. |
+
+### Consumíveis: cadastrar e usar no exame
+
+- **id:** `custos-consumivel` · **ícone:** `fa-box-open` · **permissão:** custos:criar
+- **Objetivo:** Cadastro com valor por unidade e quantidade usada em cada exame.
+
+| # | Alvo | Ação | Legenda |
+|---|---|---|---|
+| 1 | `#s-custos .subnav button[data-p="cons"]` | clique | **Consumíveis** — Clique em Consumíveis. |
+| 2 | `#custos-cons .formula` | ver | **Como entra no custo** — Aqui fica o valor por unidade. A quantidade é informada em cada exame, e o custo é valor × quantidade. |
+| 3 | `#cons-legado .alert` | ver · condicional | **Custos adicionais antigos** — Exames com custos adicionais do modelo anterior. Converter em consumíveis passa todos para cá, com quantidade 1 e o mesmo valor: o custo dos exames não muda. |
+| 4 | `#s-custos [onclick="abrirConsumivel()"]` | clique | **Novo consumível** — Clique em Novo consumível. |
+| 5 | `#cs-nome` | digitar (sugestão: calculada) · espera `#gaveta.open` | **Nome** — Nome do consumível. Não pode repetir um já cadastrado. |
+| 6 | `#cs-valor` | digitar (sugestão: "0.35") | **Valor por unidade** — Custo de uma unidade, com até 4 casas decimais. Exemplo: caixa de R$ 35,00 com 100 unidades = 0,35. |
+| 7 | `#gaveta [onclick="gravarConsumivel()"]` | clique · avança se deu certo | **Salvar** — Clique em Salvar. |
+| 8 | `#cons-body .price-in` | ver · condicional | **Alterar o valor** — O valor também é alterado direto na lista e salvo ao sair do campo. Todos os exames que usam o consumível são recalculados. |
+| 9 | `#ex-body tr.row` | clique · condicional | **Abra um exame** — Agora vamos usar o consumível em um exame. Esta é a tela Exames: clique em um deles para abrir a ficha. |
+| 10 | `#fx-abas button:nth-child(2)` | clique · espera `#gaveta.open` · condicional | **Aba Custos** — Clique em Custos. |
+| 11 | `[data-tut="fx-consumiveis"]` | clique · condicional | **Consumíveis do exame** — Em Custo do teste, clique em Consumíveis. |
+| 12 | `#pop-fxcons .pop-btn` | clique · condicional | **Adicionar consumíveis** — Clique para abrir a lista de consumíveis cadastrados. Novo consumível, ao lado, cadastra sem sair da ficha. |
+| 13 | `função` | clique · espera `#pop-fxcons.open` · condicional | **Escolha o consumível** — Clique no consumível que você cadastrou. É possível marcar vários de uma vez; clicar de novo desmarca. |
+| 14 | `função` → `closest('.casc-r')` | digitar (sugestão: "2") · condicional | **Quantidade** — Informe quantas unidades o exame usa. O total é recalculado na hora. |
+| 15 | `#fx-casc` | ver · condicional | **Efeito no custo** — O consumível entra na cascata com o valor já multiplicado e faz parte do custo total, da margem e do preço sugerido. |
+| 16 | `#fx-rodape [onclick="salvarFicha()"]` | clique · condicional · avança se deu certo | **Salvar a ficha** — Clique em Salvar: só então os consumíveis ficam gravados no exame. |
+| 17 | — (cartão central) | ver | **Pronto!** — Consumível cadastrado na simulação. Um consumível em uso não pode ser excluído: antes, retire-o dos exames. |
 
 ### Laboratórios de apoio
 
