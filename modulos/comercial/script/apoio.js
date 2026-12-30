@@ -296,7 +296,7 @@ function htmlImportacaoApoio() {
     rodape = `<button class="btn" onclick="apo.passo=1;desenharApoioDet()"><i class="fa-solid fa-arrow-left"></i>Voltar</button><button class="btn pri" onclick="aplicarTabelaApoio()"><i class="fa-solid fa-check"></i>Aplicar tabela</button>`;
   }
   if (apo.passo === 3) {
-    corpo = `<div class="done-box"><i class="fa-solid fa-circle-check"></i><h3>Tabela aplicada</h3><p>${apo.resultado}</p></div>`;
+    corpo = `<div class="done-box"><i class="fa-solid fa-circle-check"></i><h3>Tabela aplicada</h3><p>${apo.resultado}</p>${botaoReprecar(apo.sel, apo.loteImp)}</div>`;
     rodape = `<span></span><button class="btn pri" onclick="apo.passo=0;apo.arquivo=null;apo.cache=null;desenharApoioDet()"><i class="fa-solid fa-link"></i>Ver vínculos</button>`;
   }
   return barra + `<div class="wz-body">${corpo}</div><div class="wz-f">${rodape}</div>`;
@@ -355,7 +355,8 @@ async function aplicarTabelaApoio() {
     // modelo sem vigência no arquivo: preço igual mantém a data em que passou a valer
     if (semVig && old && old.preco === it.preco && old.vigencia) it = { ...it, vigencia: old.vigencia };
     precos[k] = { ...it };
-    if (old && (old.preco !== it.preco || old.vigencia !== it.vigencia)) precos[k].anterior = { preco: old.preco, vigencia: old.vigencia || null };
+    // anterior ainda não vigente: o preço que vale hoje é o que vinha antes dele (mesma regra de gravarItemApoio)
+    if (old && (old.preco !== it.preco || old.vigencia !== it.vigencia)) precos[k].anterior = old.vigencia > hojeISO() && old.anterior ? old.anterior : { preco: old.preco, vigencia: old.vigencia || null };
     else if (old?.anterior && it.vigencia > hojeISO()) precos[k].anterior = old.anterior;
     if (!old) reg(k, it, 'novo', { para: it.preco, vigPara: it.vigencia });
     else if (old.inativo) reg(k, it, 'reativado', { de: old.preco, para: it.preco, vigDe: old.vigencia, vigPara: it.vigencia });
@@ -369,6 +370,7 @@ async function aplicarTabelaApoio() {
   });
   const nAtivos = Object.keys(an.itens).length;
   const vigs = Object.values(an.itens).map(i => i.vigencia).filter(Boolean).sort();
+  const lote = loteHistoricoApoio('importacao', hist, { arquivo: an.arquivo, n: cnt, total: nAtivos, vigencia: vigs[Math.floor(vigs.length / 2)] || null, primeira: primeira || null }, id);
   const upd = {
     [`${CAMINHOS.apoios}/${id}/precos`]: precos,
     [`${CAMINHOS.apoios}/${id}/vigencia`]: vigs[Math.floor(vigs.length / 2)] || null,
@@ -376,7 +378,7 @@ async function aplicarTabelaApoio() {
     [`${CAMINHOS.apoios}/${id}/importadoPor`]: u.nome,
     [`${CAMINHOS.apoios}/${id}/arquivo`]: an.arquivo,
     [`${CAMINHOS.apoios}/${id}/modelo`]: modeloDoApoio(ESTADO.setores[id]),
-    ...loteHistoricoApoio('importacao', hist, { arquivo: an.arquivo, n: cnt, total: nAtivos, vigencia: vigs[Math.floor(vigs.length / 2)] || null, primeira: primeira || null })
+    ...lote
   };
   let nv = 0;
   an.vinc.forEach(v => {
@@ -389,6 +391,7 @@ async function aplicarTabelaApoio() {
   await DB.mesclar('/', upd);
   registrar('apoios', `Tabela ${ESTADO.setores[id].nome} importada: ${nAtivos} itens ativos (${cnt.novos} novos, ${cnt.alterados} alterados, ${cnt.inativados} inativados, ${cnt.reativados} reativados), ${nv} novos vínculos`, { arquivo: an.arquivo });
   apo.resultado = `${num(nAtivos, 0)} itens ativos · ${cnt.alterados} valor(es) alterado(s) · ${cnt.novos} novo(s) · ${cnt.inativados} inativado(s)${cnt.reativados ? ` · ${cnt.reativados} reativado(s)` : ''} · ${nv} novos vínculos · ${an.vinc.filter(v => v.st === 'vinculado').length} vínculos existentes atualizados`;
+  apo.loteImp = Object.keys(lote)[0].split('/').pop();
   apo.passo = 3; apo.cache = null;
   desenharApoioDet();
 }
@@ -753,9 +756,9 @@ function lotesHistApoio(id = apo.sel) {
   lotes.forEach(l => {
     if (l.tipo === 'importacao') return out.push(l);
     const k = diaLocal(l.em), g = dia[k];
-    const its = Object.values(l.itens || {}).map(x => ({ ...x, em: l.em, por: l.por }));
-    if (!g) { dia[k] = { ...l, dia: true, pors: [l.por], itens: its }; out.push(dia[k]); }
-    else { g.itens.push(...its); if (!g.pors.includes(l.por)) g.pors.push(l.por); }
+    const its = Object.entries(l.itens || {}).map(([k, x]) => ({ ...x, k, em: l.em, por: l.por }));
+    if (!g) { dia[k] = { ...l, dia: true, ids: [l.id], pors: [l.por], itens: its }; out.push(dia[k]); }
+    else { g.itens.push(...its); g.ids.push(l.id); if (!g.pors.includes(l.por)) g.pors.push(l.por); }
   });
   return out;
 }
@@ -791,7 +794,7 @@ function htmlHistoricoApoio() {
     const resumo = Object.keys(TIPOS_HIST_APOIO).filter(t => cnt[t]).map(t => `<span class="badge-s ${TIPOS_HIST_APOIO[t].c}"><i class="fa-solid ${TIPOS_HIST_APOIO[t].ic}"></i>${cnt[t]} ${TIPOS_HIST_APOIO[t].t.toLowerCase()}</span>`).join('');
     return `<details class="ah" ${i === 0 ? 'open' : ''}><summary><span class="po-ic" style="--c:${imp ? 'var(--cyan)' : 'var(--amber)'}"><i class="fa-solid ${imp ? 'fa-file-import' : 'fa-hand'}"></i></span>
         <div class="ah-t"><b>${imp ? `Importação${l.arquivo ? ` · ${esc(l.arquivo)}` : ''}` : 'Alteração à mão'}</b><small>${l.dia ? new Date(l.em).toLocaleDateString('pt-BR') : dataHora(l.em)} · ${esc(l.dia ? l.pors.join(', ') : l.por || '—')}${l.dia && l.itens.length > 1 ? ` · ${l.itens.length} alterações` : ''}${imp && l.vigencia ? ` · vigência ${dataBR(l.vigencia)}` : ''}${imp && l.total != null ? ` · ${num(l.total, 0)} itens ativos` : ''}</small></div>
-        <span class="ah-r">${resumo || '<span class="muted" style="font-size:12px">sem alterações de valor</span>'}</span><i class="fa-solid fa-chevron-down ah-chev"></i></summary>
+        <span class="ah-r">${resumo || '<span class="muted" style="font-size:12px">sem alterações de valor</span>'}${botaoReprecar(apo.sel, l.id)}</span><i class="fa-solid fa-chevron-down ah-chev"></i></summary>
       ${itens.length ? `<div class="tbl-wrap"><table><thead><tr>${l.dia ? '<th>Hora</th>' : ''}<th>Item</th><th>Descrição</th><th>Alteração</th><th class="num">Preço</th><th>Vigência do custo</th></tr></thead><tbody>
         ${itens.slice(0, HIST_ITENS_MAX).map(x => {
           const tp = TIPOS_HIST_APOIO[x.tipo] || TIPOS_HIST_APOIO.alterado, so = x.de != null && x.para != null && x.de === x.para;

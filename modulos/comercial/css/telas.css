@@ -86,6 +86,18 @@ th.ord.on i { opacity: 1; }
 .tab.on { color: var(--cyan); border-color: var(--cyan); }
 .tab .n { font-size: 11px; background: var(--red-bg); color: var(--red); border-radius: 10px; padding: 0 7px; font-weight: 600; }
 .tab .n.zero { background: var(--bg-soft); color: var(--text-muted); }
+/* Pendências › Repreçar: filtros, custo antes → agora e aviso do rodapé */
+.rep-filtros { padding: 12px 18px 4px; border-bottom: 0; }
+.rep-tab i { width: 16px; }
+.rep-obs { padding: 0 18px 12px; }
+.rep-btn { margin-top: 14px; }
+.ah-r .rep-btn { margin-top: 0; }
+@media (max-width: 640px) {
+  .rep-lista th:nth-child(2), .rep-lista td.desc { display: none; }   /* a descrição está na ficha: sobra espaço para custo e preço */
+  .ah summary { flex-wrap: wrap; }
+  .ah summary .ah-t { flex: 1 1 calc(100% - 110px); }
+  .ah summary .ah-r { order: 3; flex: 1 1 100%; justify-content: flex-start; align-items: center; }
+}
 .pend-desc { padding: 14px 18px 0; font-size: 12.5px; color: var(--text-muted); display: flex; gap: 8px; align-items: center; }
 
 /* ── Importar ── */

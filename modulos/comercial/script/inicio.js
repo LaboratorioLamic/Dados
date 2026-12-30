@@ -188,7 +188,7 @@ function renderInicio() {
     <div class="card kpi ${acao ? 'clicavel' : ''}" ${acao ? `onclick="${acao}"` : ''}>
       <div class="kpi-l"><span class="ic" style="background:${fundo};color:${cor}"><i class="fa-solid ${icone}"></i></span>${rotulo}</div>
       <div class="kpi-v" style="${cor === 'var(--red)' && valor ? 'color:var(--red)' : ''}">${valor}</div><div class="kpi-s">${sub}</div></div>`;
-  const irPend = k => pode('pendencias') ? `pendAba='${k}';pendPag=1;irPara('pendencias')` : '';
+  const irPend = k => !pode('pendencias') ? '' : k === 'min' ? 'abrirReprecar()' : `pendAba='${k}';pendPag=1;irPara('pendencias')`;
   const irTab = aba => pode('tabelas') ? `tabAba='${aba}';irPara('tabelas')` : '';
   const mMin = parametro('margemMinima'), mAlvo = parametro('margemAlvo');
   const propostas = lotesHistorico(false, true);   // pendentes por lote (um envio = uma aprovação)
@@ -214,7 +214,7 @@ function renderInicio() {
       <div style="display:flex;gap:8px;align-items:center">${!exames.length && pode('importar', 'importar') ? `<button class="btn pri" onclick="irPara('importar')"><i class="fa-solid fa-file-import"></i>Migrar planilha</button>` : ''}</div></div>
     <div class="kpis">
       ${kpi('fa-percent', 'var(--cyan)', 'var(--cyan-light)', 'Margem média', media != null ? pct(media) : '—', `${num(comMargem.length, 0)} de ${num(exames.length, 0)} exames com custo e preço`, pode('exames') ? "irPara('exames')" : '')}
-      ${kpi('fa-circle-xmark', 'var(--red)', 'var(--red-bg)', 'Abaixo do mínimo', cont('r'), `margem menor que ${pct(mMin)}`, irPend('min'))}
+      ${kpi('fa-circle-xmark', 'var(--red)', 'var(--red-bg)', 'Abaixo do mínimo', reprecos().linhas.filter(x => x.baixo && x.cx.base).length, `margem menor que ${pct(mMin)}`, pode('pendencias') ? "abrirReprecar({ tab: 'particular', filtro: 'baixo' })" : '')}
       ${kpi('fa-circle-question', 'var(--gray)', 'var(--gray-bg)', 'Sem custo', cont('x'), 'margem desconhecida', irPend('custo'))}
       ${kpi('fa-code-compare', 'var(--amber)', 'var(--amber-bg)', 'Divergência c/ Unilab', num(divTotal, 0), tabs.length ? 'todas as tabelas · preço LAMIC ≠ Unilab' : 'praticado ≠ sistema', irPend('div'))}
       ${kpi('fa-stamp', 'var(--amber)', 'var(--amber-bg)', 'Propostas pendentes', propostas.length, minhas ? `${minhas} enviada(s) por você` : 'aguardando aprovação', irTab('propostas'))}
